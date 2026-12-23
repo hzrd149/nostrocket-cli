@@ -45,7 +45,7 @@ function lines(child: Deno.ChildProcess): Record<string, unknown>[] {
 }
 
 Deno.test(
-  "reads through the CLI: JSON on stdout, plain text without terminal codes, warnings on stderr",
+  "tracker workflow through the CLI: reads, scoped next and an unsigned comment preview",
   LOOSE,
   async () => {
     const w = world();
@@ -56,6 +56,18 @@ Deno.test(
     const next = await cli.json(["next", "--rocket", "Test"]);
     expect([next.total, next.problems[0].id]).toEqual([1, id("bbbb")]);
     expect(next.freshness).toEqual({ at: expect.any(Number), complete: true });
+    const preview = await cli.json([
+      "problem",
+      "comment",
+      next.problems[0].id,
+      "Ready",
+      "--dry-run",
+      "--pubkey",
+      w.owner.pubkey,
+    ]);
+    expect(preview).toMatchObject({ dryRun: true, event: { content: "Ready", pubkey: w.owner.pubkey } });
+    expect(preview.event.sig).toBeUndefined();
+    expect(relay.published).toEqual([]);
     const bare = await cli.run(["next", "--rocket", "Bare", "--json"]);
     expect([bare.code, bare.out, JSON.parse(bare.err).error.code]).toEqual([1, "", "ROCKET_HAS_NO_TREE"]);
     for (

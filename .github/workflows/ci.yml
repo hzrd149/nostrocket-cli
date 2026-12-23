@@ -52,6 +52,9 @@ jobs:
       - run: deno task compile
       - name: Smoke test standalone command and daemon
         run: sh scripts/smoke-daemon.sh "$PWD/.artifacts/nostrocket" "$(jq -r .version deno.json)"
+      - name: Test tracker workflow against a local relay
+        if: matrix.os != 'linux' || matrix.arch != 'x64'
+        run: deno test -A --frozen --filter 'tracker workflow through the CLI' src/commands/__tests__/reads.test.ts
 
   nix:
     strategy:
