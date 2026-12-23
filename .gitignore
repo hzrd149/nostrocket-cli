@@ -2,3 +2,4 @@
 node_modules/
 result
 .nostrocket.local.json
+.claude/worktrees/
