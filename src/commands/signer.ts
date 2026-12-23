@@ -1,6 +1,7 @@
 import { Command } from "@cliffy/command";
 import { globals, withDaemon } from "../context.ts";
-import { fields, output } from "../output.ts";
+import { fields, show } from "../output.ts";
+import { person } from "../people.ts";
 import { cleanLine } from "../redact.ts";
 import { CliError } from "../rpc/errors.ts";
 import type { SignerStatus } from "../rpc/types.ts";
@@ -15,7 +16,7 @@ function renderSigner(status: SignerStatus): void {
   fields([
     ["type", status.type],
     ["state", status.state],
-    ["npub", status.npub],
+    ["npub", status.npub && person(status.npub)],
     ["pubkey", status.pubkey],
     ["source", status.storage && SOURCES[status.storage]],
     ["remote", status.remote],
@@ -92,7 +93,7 @@ export const signerCommand = new Command()
   })
   .command("status", "Show the configured signer.")
   .action((options) =>
-    withDaemon(options, async (rpc) => output(options, await rpc.call("signer.status", {}), renderSigner))
+    withDaemon(options, async (rpc) => show(rpc, options, await rpc.call("signer.status", {}), renderSigner))
   )
   .command("login", "Log in with a remote signer app (Amber, nsec.app, …) by scanning a QR code.")
   .option("-r, --relay <url:string>", "Relay the signer app talks over (repeatable; asked for when omitted).", {
@@ -116,7 +117,7 @@ export const signerCommand = new Command()
         { relays, name: options.name, timeout: options.timeout * 1000, force: options.force },
         (data) => void onLoginEvent(data, json, showQr),
       );
-      output(options, status, renderSigner);
+      await show(rpc, options, status, renderSigner);
     });
   })
   .command("connect", "Use a NIP-46 remote signer; asks for its bunker:// URI or nbunksec1… session.")
@@ -130,7 +131,7 @@ export const signerCommand = new Command()
         { uri, force: options.force },
         (data) => onSignerEvent(data, globals(options).json),
       );
-      output(options, status, renderSigner);
+      await show(rpc, options, status, renderSigner);
     });
   })
   .command("set-key", "Use a local private key; asks for it unless --stdin or --generate is given.")
@@ -143,7 +144,7 @@ export const signerCommand = new Command()
       : await readSecret(options.stdin, "nsec or hex private key", "Pass --stdin or --generate");
     await withDaemon(options, async (rpc) => {
       const params = { key, generate: options.generate, force: options.force };
-      output(options, await rpc.call("signer.setKey", params), renderSigner);
+      await show(rpc, options, await rpc.call("signer.setKey", params), renderSigner);
     });
   })
   .command("logout", "Forget the signer (it is kept as a backup in the data directory or keychain).")
@@ -151,6 +152,6 @@ export const signerCommand = new Command()
   .action((options) =>
     withDaemon(
       options,
-      async (rpc) => output(options, await rpc.call("signer.logout", { force: options.force }), renderSigner),
+      async (rpc) => show(rpc, options, await rpc.call("signer.logout", { force: options.force }), renderSigner),
     )
   );

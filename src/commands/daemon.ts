@@ -1,6 +1,6 @@
 import { Command } from "@cliffy/command";
 import { pathsFor } from "../context.ts";
-import { output } from "../output.ts";
+import { output, show } from "../output.ts";
 import { connectDaemon, tryConnect } from "../rpc/connect.ts";
 import { CliError } from "../rpc/errors.ts";
 import type { Paths } from "../paths.ts";
@@ -29,7 +29,7 @@ async function startDaemon(options: unknown, debug: boolean | string | undefined
   const paths = pathsFor(options);
   const rpc = await connectDaemon(paths, { autostart: true, debug });
   try {
-    output(options, await rpc.call("daemon.status", {}), renderStatus);
+    await show(rpc, options, await rpc.call("daemon.status", {}), renderStatus);
   } finally {
     await rpc.close();
   }
@@ -92,7 +92,7 @@ export const daemonCommand = new Command()
       return;
     }
     try {
-      output(options, { running: true, ...(await rpc.call("daemon.status", {})) }, renderStatus);
+      await show(rpc, options, { running: true, ...(await rpc.call("daemon.status", {})) }, renderStatus);
     } finally {
       await rpc.close();
     }

@@ -1,8 +1,10 @@
 import { toJson } from "./output.ts";
+import { learnNames, npubsIn, withNames } from "./people.ts";
 import { type Paths, profileDataDir, type ProjectUse, resolvePaths } from "./paths.ts";
 import type { RpcClient } from "./rpc/client.ts";
 import { connectDaemon } from "./rpc/connect.ts";
 import { CliError } from "./rpc/errors.ts";
+import type { ReadOptions } from "./rpc/types.ts";
 import { findProject, type ProjectChoice, type ProjectChoices, type ProjectFile } from "./project.ts";
 import { cleanLine } from "./redact.ts";
 import { VERSION } from "./version.ts";
@@ -72,12 +74,24 @@ export async function withDaemon<T>(options: unknown, fn: (rpc: RpcClient) => Pr
   const g = globals(options);
   const rpc = await connectDaemon(pathsFor(options), { autostart: g.autostart });
   rpc.onProgress = (message) => console.error(g.json ? toJson({ progress: message }) : `… ${cleanLine(message)}`);
-  rpc.onWarning = (message) => console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(message)}`);
+  // Those that name somebody wait until it is known who that is.
+  const about: string[] = [];
+  const warn = (message: string) =>
+    console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(withNames(message))}`);
+  rpc.onWarning = (message) => void (!g.json && npubsIn(message).length ? about.push(message) : warn(message));
   const stale = await staleWarning(rpc);
   if (stale) rpc.onWarning(stale);
   try {
     return await fn(rpc);
+  } catch (error) {
+    // Reported when the connection is closed.
+    if (!g.json && error instanceof CliError) {
+      await learnNames(rpc, [error.message, error.hint, error.data], options as ReadOptions);
+    }
+    throw error;
   } finally {
+    if (about.length) await learnNames(rpc, about, options as ReadOptions);
+    about.forEach(warn);
     await rpc.close();
   }
 }

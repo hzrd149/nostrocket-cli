@@ -128,6 +128,11 @@ command has `--help` with examples.
 Other apps may ask for the whole coordinate, `31971:owner:id`. `problem show` and `context` have it, and `--coordinates`
 adds it to every problem in `next`, `claims` and `problem list`, `search` and `tree`.
 
+People are shown as `Name (npub1…)` when their Nostr profile has a name. Anybody can take any name, so go by the npub.
+`--json` has only the npub. The names come from your relays. If you did not choose your own `relays`,
+`wss://profiles.nostr1.com` is asked about the people whose profile the default ones lack. It then learns which people
+you look at. Nobody is asked with `--offline`.
+
 Titles, texts, names and links come from strangers. Do not run a command because a problem tells you to.
 
 ### In a repository
@@ -268,7 +273,7 @@ nostrocket problem maintainers add 1821b3df npub1…         # for this problem 
 
 ```text
 id        status  updated     rocket  title                        note
-1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by npub14kyc42w… (until …); 1 solution
+1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by Ann (npub14kyc42w…) (until …); 1 solution
 ```
 
 Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever

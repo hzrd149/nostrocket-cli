@@ -4,12 +4,14 @@ import {
   connect,
   defer,
   delay,
+  dematerialize,
   distinctUntilChanged,
   filter,
   ignoreElements,
   interval,
   lastValueFrom,
   map,
+  materialize,
   merge,
   mergeMap,
   NEVER,
@@ -27,7 +29,8 @@ import {
   withLatestFrom,
 } from "rxjs";
 import { globals, pathsFor } from "../context.ts";
-import { EXIT, short, shortNpub, toJson } from "../output.ts";
+import { EXIT, short, toJson } from "../output.ts";
+import { learnNames, shortPerson } from "../people.ts";
 import { cleanLine } from "../redact.ts";
 import { unixNow } from "../reactive.ts";
 import type { RpcClient } from "../rpc/client.ts";
@@ -73,7 +76,7 @@ function describe(event: Happening): string {
 function render(event: Happening): string {
   const about = "problem" in event ? ` ${short(event.problem.id, 8)} "${short(event.problem.title, 60)}"` : "";
   const why = event.reasons ? ` [${event.reasons.join(",")}]` : "";
-  return `${clock(event.at)} ${shortNpub(event.by)}${about}${why} ${describe(event)}`;
+  return `${clock(event.at)} ${shortPerson(event.by)}${about}${why} ${describe(event)}`;
 }
 
 /** Print a line; false when nobody reads the output any more. `console.log` would not tell. */
@@ -135,6 +138,7 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
   // Where the watch is: each new connection starts from what the ones before delivered. With --for-me it belongs to
   // one identity, because another one has not seen what concerns it.
   const position = {
+    rpc: undefined as RpcClient | undefined,
     tracker: saved ? new CursorTracker(saved) : fresh(),
     signer: params.forMe ? saved?.signer : undefined,
     // Why it does not hear anything at the moment, if so.
@@ -162,7 +166,7 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
   };
 
   const items$ = follow$(options, (rpc) =>
-    defer(() => identify(rpc)).pipe(
+    defer(() => identify(position.rpc = rpc)).pipe(
       switchMap(() =>
         stream$<WatchEvent>(rpc, "watch", {
           ...params,
@@ -219,7 +223,19 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
 
   // Saved at once, so a run that ends before the first event still resumes from where it began.
   if (!saved) await save();
-  const delivered = await lastValueFrom(lines$.pipe(
+  // After everything that decides what is delivered and when the watch ends, so that a name can change neither. All are
+  // asked for at once, and the end, or an error, waits in line behind the events before it.
+  const named$ = json ? lines$ : lines$.pipe(
+    map((line) => ({ line, known: line.type === "news" && position.rpc && learnNames(position.rpc, line.event) })),
+    materialize(),
+    concatMap(async (message) => {
+      if (message.kind === "N") await message.value.known;
+      return message;
+    }),
+    dematerialize(),
+    map(({ line }) => line),
+  );
+  const delivered = await lastValueFrom(named$.pipe(
     takeWhile((line) => {
       if (line.type === "news") {
         // Only what was written counts as delivered.

@@ -1,6 +1,7 @@
 import { Command } from "@cliffy/command";
 import { withDaemon } from "../context.ts";
-import { fields, output, short, shortNpub, table, time } from "../output.ts";
+import { fields, short, show as print, table, time } from "../output.ts";
+import { person, shortPerson, withNames } from "../people.ts";
 import type { ProblemDetail, ProblemList, ProblemRow, ProblemShow, ProblemTree } from "../rpc/types.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
 import * as write from "./problem-write.ts";
@@ -31,11 +32,11 @@ const STATUSES = among([...PROBLEM_STATUSES, "unresolved"]);
 const REF = "Problem: coordinate, naddr, unique ID prefix (4+ characters) or exact title.";
 
 const waiting = ({ total, items: [first] }: NonNullable<ProblemRow["pendingClaims"]>): string =>
-  `${shortNpub(first.by)} since ${time(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
+  `${shortPerson(first.by)} since ${time(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
 
 const note = (row: ProblemRow): string =>
   [
-    ...row.blocked ?? [],
+    ...(row.blocked ?? []).map(withNames),
     ...(row.pendingClaims ? [`claim to acknowledge: ${waiting(row.pendingClaims)}`] : []),
     ...(row.solutions ? [`${row.solutions} ${row.solutions === 1 ? "solution" : "solutions"}`] : []),
   ].join("; ");
@@ -60,7 +61,7 @@ function renderTree(tree: ProblemTree): void {
     const more = row.repeated
       ? " (shown above)"
       : row.claim && !row.claim.expired
-      ? ` (${shortNpub(row.claim.by)})`
+      ? ` (${shortPerson(row.claim.by)})`
       : "";
     line(`${nameOf(row)}  ${"  ".repeat(row.depth)}[${row.status}] ${row.title}${marks(row)}${more}`);
     if (row.summary) line(`          ${"  ".repeat(row.depth)}${row.summary}`);
@@ -80,19 +81,19 @@ export function renderDetail(problem: Omit<ProblemDetail, "rocket" | "repositori
   line(`${problem.title}${marks(problem)}`);
   fields([
     ["status", problem.unresolved ? `UNRESOLVED: ${problem.unresolved}` : problem.status],
-    ["blocked", problem.blocked?.join("; ")],
+    ["blocked", problem.blocked?.map(withNames).join("; ")],
     ["coordinate", problem.coordinate],
     ["rocket", problem.rocket],
-    ["owner", problem.owner],
-    ["maintainers", problem.maintainers],
-    ["editors", problem.editors],
+    ["owner", person(problem.owner)],
+    ["maintainers", problem.maintainers?.map(person)],
+    ["editors", problem.editors?.map(person)],
     ["created", problem.createdAt && time(problem.createdAt)],
     ["updated", problem.updatedAt && `${time(problem.updatedAt)} (${problem.revisions} revisions)`],
     ["repositories", problem.repositories?.map((repository) => repository.coordinate)],
     [
       "claimed by",
       problem.claim &&
-      `${problem.claim.by}${
+      `${person(problem.claim.by)}${
         problem.claim.expired ? " (expired)" : problem.claim.expiresAt ? ` until ${time(problem.claim.expiresAt)}` : ""
       }`,
     ],
@@ -101,10 +102,11 @@ export function renderDetail(problem: Omit<ProblemDetail, "rocket" | "repositori
   ]);
   for (const warning of problem.warnings ?? []) line(`warning: ${warning}`);
   for (const item of problem.candidates ?? []) {
-    line(`  candidate ${short(item.revision, 8)}  ${item.status}  ${time(item.at)}  ${item.by}  ${item.title}`);
+    line(`  candidate ${short(item.revision, 8)}  ${item.status}  ${time(item.at)}  ${person(item.by)}  ${item.title}`);
     if (item.changed) line(`    changed: ${item.changed.join(", ")}`);
     for (const [field, value] of Object.entries(item.values ?? {})) {
-      const text = typeof value === "string" ? value : value.join(", ");
+      const said = typeof value === "string" ? value : value.join(", ");
+      const text = field === "maintainers" || field === "claim" ? withNames(said) : said;
       line(`    ${field}: ${text.includes("\n") ? "" : text || "(none)"}`);
       if (text.includes("\n")) block(text, "      ");
     }
@@ -169,7 +171,7 @@ const list = readCommand("List problems, most recently updated first.")
         coordinates,
         limit,
       };
-      output(options, await rpc.call("problem.list", params), renderProblems);
+      await print(rpc, options, await rpc.call("problem.list", params), renderProblems);
     })
   );
 
@@ -182,7 +184,12 @@ const show = readCommand("Show one problem: text, authority, claim, parents, chi
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {
       const { full, rocket } = options;
-      output(options, await rpc.call("problem.show", { ...readParams(options), ref, full, rocket }), renderShow);
+      await print(
+        rpc,
+        options,
+        await rpc.call("problem.show", { ...readParams(options), ref, full, rocket }),
+        renderShow,
+      );
     })
   );
 
@@ -202,7 +209,7 @@ const tree = readCommand("Show a problem tree in reading order, with its counts 
       const { status, depth, summaries, coordinates, limit } = options;
       const scope = ref === undefined ? scopeParams(options) : { rocket: options.rocket };
       const params = { ...readParams(options), ...scope, ref, status, depth, summaries, coordinates, limit };
-      output(options, await rpc.call("problem.tree", params), renderTree);
+      await print(rpc, options, await rpc.call("problem.tree", params), renderTree);
     })
   );
 
@@ -226,7 +233,7 @@ const search = readCommand("Find problems whose title, summary or description ha
         coordinates,
         limit,
       };
-      output(options, await rpc.call("problem.search", params), renderProblems);
+      await print(rpc, options, await rpc.call("problem.search", params), renderProblems);
     })
   );
 
@@ -235,26 +242,32 @@ const history = readCommand("List every revision of a problem, newest first, and
   .option("--full", "Include each revision's description.")
   .example("Who changed what", "nostrocket problem history 3f2a91c0 --json")
   .action((options, ref) =>
-    withDaemon(options, async (rpc) =>
-      output(
-        options,
-        await rpc.call("problem.history", { ...readParams(options), ref, full: options.full }),
-        (result) => {
-          line(refLine(result.problem));
-          table(
-            ["revision", "at", "by", "status", "changed", ""],
-            result.revisions.map((revision) => [
-              short(revision.id, 8),
-              time(revision.at),
-              shortNpub(revision.by),
-              revision.status,
-              revision.changed?.join(", "),
-              revision.current ? "current" : revision.ignored ? "no authority: ignored" : "",
-            ]),
-          );
-          if (result.missing) line(`not found on any relay: ${result.missing.map((id) => short(id, 8)).join(", ")}`);
-        },
-      ))
+    withDaemon(
+      options,
+      async (rpc) =>
+        await print(
+          rpc,
+          options,
+          await rpc.call("problem.history", { ...readParams(options), ref, full: options.full }),
+          (result) => {
+            line(refLine(result.problem));
+            table(
+              ["revision", "at", "by", "status", "changed", ""],
+              result.revisions.map((revision) => [
+                short(revision.id, 8),
+                time(revision.at),
+                shortPerson(revision.by),
+                revision.status,
+                revision.changed?.join(", "),
+                revision.current ? "current" : revision.ignored ? "no authority: ignored" : "",
+              ]),
+            );
+            if (result.missing) {
+              line(`not found on any relay: ${result.missing.map((id) => short(id, 8)).join(", ")}`);
+            }
+          },
+        ),
+    )
   );
 
 const comments = readCommand("Show the discussion on a problem, newest first. Claims and solutions are not in it.")
@@ -265,12 +278,17 @@ const comments = readCommand("Show the discussion on a problem, newest first. Cl
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {
       const { limit, full } = options;
-      output(options, await rpc.call("problem.comments", { ...readParams(options), ref, limit, full }), (result) => {
-        line(refLine(result.problem));
-        for (const item of result.comments) comment(item);
-        if (!result.comments.length) console.log("(no comments)");
-        footer(result.comments.length, result);
-      });
+      await print(
+        rpc,
+        options,
+        await rpc.call("problem.comments", { ...readParams(options), ref, limit, full }),
+        (result) => {
+          line(refLine(result.problem));
+          for (const item of result.comments) comment(item);
+          if (!result.comments.length) console.log("(no comments)");
+          footer(result.comments.length, result);
+        },
+      );
     })
   );
 

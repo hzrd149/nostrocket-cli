@@ -1,7 +1,8 @@
 /** Options and rendering the write commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
 import { globals, withDaemon } from "../context.ts";
-import { fields, output, short, time } from "../output.ts";
+import { fields, short, show, time } from "../output.ts";
+import { person, withNames } from "../people.ts";
 import { affectedChange } from "../rpc/affected.ts";
 import type { RpcClient } from "../rpc/client.ts";
 import { CliError } from "../rpc/errors.ts";
@@ -76,21 +77,21 @@ function renderDryRun(result: DryRunResult): void {
   console.log("DRY RUN: nothing was signed or published");
   if (result.withoutSigner) console.log("The daemon has no signer for this key, so a real run would not work as is.");
   fields([
-    ["would", result.summary],
+    ["would", withNames(result.summary)],
     ["problem", result.problem],
     ["rocket", result.rocket],
     ["status", result.status],
     ["problem status", result.problemStatus],
-    ["given to", result.recordsClaim && `${result.recordsClaim.by} by claim ${result.recordsClaim.id}`],
-    ["ends claim of", result.endsClaim?.by],
-    ["note", result.note],
+    ["given to", result.recordsClaim && `${person(result.recordsClaim.by)} by claim ${result.recordsClaim.id}`],
+    ["ends claim of", result.endsClaim && person(result.endsClaim.by)],
+    ["note", result.note && withNames(result.note)],
     ["affected", affectedLines(result)],
     ["already done", result.existing && `event ${result.existing}; a real run publishes nothing`],
     ["needs", result.needsConfirm && "--yes"],
     ["relays", result.relays],
     ["not allowed", result.refused],
   ]);
-  for (const check of result.checks) line(`checked: ${check}`);
+  for (const check of result.checks) line(`checked: ${withNames(check)}`);
   console.log("");
   block(JSON.stringify(result.event, null, 2), "");
 }
@@ -104,14 +105,14 @@ export function renderWrite(result: WriteOutcome): void {
     ["status", result.status],
     ["problem status", result.problemStatus],
     ["changed", result.changed],
-    ["given to", result.recordsClaim && `${result.recordsClaim.by} by claim ${result.recordsClaim.id}`],
-    ["ends claim of", result.endsClaim?.by],
+    ["given to", result.recordsClaim && `${person(result.recordsClaim.by)} by claim ${result.recordsClaim.id}`],
+    ["ends claim of", result.endsClaim && person(result.endsClaim.by)],
     ["affected", affectedLines(result)],
     ["claim", result.claimState],
-    ["held by", result.holder],
-    ["ahead of you", result.ahead],
+    ["held by", result.holder && person(result.holder)],
+    ["ahead of you", result.ahead?.map(person)],
     ["expires", result.expiresAt && time(result.expiresAt)],
-    ["note", result.note],
+    ["note", result.note && withNames(result.note)],
     ["accepted by", result.unchanged ? undefined : result.relays.accepted],
     ["failed", result.relays.failed.length ? result.relays.failed.map(failedLine) : undefined],
     ["next", result.next],
@@ -120,4 +121,4 @@ export function renderWrite(result: WriteOutcome): void {
 
 /** Call the daemon and show what came of it. */
 export const runWrite = (options: unknown, call: (rpc: RpcClient) => Promise<WriteOutcome>): Promise<void> =>
-  withDaemon(options, async (rpc) => output(globals(options), await call(rpc), renderWrite));
+  withDaemon(options, async (rpc) => show(rpc, globals(options), await call(rpc), renderWrite));

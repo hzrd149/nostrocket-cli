@@ -1,6 +1,7 @@
 /** A daemon session in a temporary home, with short waits and no keychain, for tests that call its methods. */
 import { Session } from "../daemon/session.ts";
 import type { Lookup } from "../daemon/hints.ts";
+import type { ProfileTimings } from "../daemon/profiles.ts";
 import type { RelayHealth } from "../daemon/relay-feed.ts";
 import type { HandlerContext } from "../daemon/server.ts";
 import { saveConfig } from "../config.ts";
@@ -32,16 +33,22 @@ export class TestHome implements AsyncDisposable {
     private readonly key: string,
     private readonly feed: FeedOptions,
     private readonly lookup?: Lookup,
+    private readonly profiles?: Partial<ProfileTimings>,
   ) {}
 
   /** `relays` become the configured ones; `127.0.0.1` is allowed for hints so tests can use them. */
   static async create(
     relays: { url: string }[],
-    { key = "", feed = {}, lookup }: { key?: string; feed?: FeedOptions; lookup?: Lookup } = {},
+    { key = "", feed = {}, lookup, profiles }: {
+      key?: string;
+      feed?: FeedOptions;
+      lookup?: Lookup;
+      profiles?: Partial<ProfileTimings>;
+    } = {},
   ): Promise<TestHome> {
     const paths = resolvePaths(await Deno.makeTempDir());
     await saveConfig(paths, { relays: relays.map((relay) => relay.url), allowHosts: ["127.0.0.1"] });
-    return new TestHome(paths, key, feed, lookup);
+    return new TestHome(paths, key, feed, lookup, profiles);
   }
 
   get session(): Session {
@@ -49,6 +56,7 @@ export class TestHome implements AsyncDisposable {
       this.#session = new Session(this.paths, {
         key: this.key,
         lookup: this.lookup,
+        profiles: this.profiles,
         signers: new SignerStore(this.paths, undefined, "off"),
         feed: { ...this.feed, timings: { ...FAST, ...this.feed.timings } },
       });

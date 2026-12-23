@@ -107,3 +107,11 @@ export function actionEvent(
     ],
   });
 }
+
+/** A signed profile (kind 0). Text is published as it is, to test content that is no profile. */
+export const profileEvent = (key: TestKey, content: Record<string, unknown> | string, at?: number): NostrEvent =>
+  key.sign({
+    kind: 0,
+    created_at: at ?? now(),
+    content: typeof content === "string" ? content : JSON.stringify(content),
+  });

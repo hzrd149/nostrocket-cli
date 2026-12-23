@@ -6,6 +6,7 @@ First release of `nostrocket`, a command line for the Nostrocket problem tracker
 
 - Find work with `next` and `context`, in any rocket or, with `--here`, in the project of the repository you are in.
 - Browse, search and watch problems, rockets and merits without a key.
+- See people's Nostr profile names beside their npubs.
 - Inspect, refresh, checkpoint, back up, restore and clear a profile's event cache with `nostrocket cache`.
 - Create, revise, claim, solve and review problems, and preview everything you publish with `--dry-run`.
 - Request and vote on merits, and publish rockets, products, auctions and addresses.

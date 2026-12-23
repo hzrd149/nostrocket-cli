@@ -19,6 +19,12 @@ export const DEFAULT_RELAYS: readonly string[] = [
   "wss://bignot.es",
 ];
 
+/**
+ * Asked for the profiles of people that the default relays do not have, which is a third of those with a rocket or
+ * problem. It learns which keys those are, and nothing else is asked of it.
+ */
+const PROFILE_RELAYS: readonly string[] = ["wss://profiles.nostr1.com"];
+
 /** Config keys settable through `nostrocket config set`, mapped to their parsers. */
 export const CONFIG_KEYS: Record<string, { field: keyof CliConfig; parse: (values: string[]) => string[] }> = {
   "relays": { field: "relays", parse: parseRelays },
@@ -29,6 +35,11 @@ export const CONFIG_KEYS: Record<string, { field: keyof CliConfig; parse: (value
 /** The relays every request and publish uses: the configured (or default) ones plus the extras. */
 export function configuredRelays(config: CliConfig): string[] {
   return [...new Set([...(config.relays?.length ? config.relays : DEFAULT_RELAYS), ...(config.extraRelays ?? [])])];
+}
+
+/** Relays to ask for profiles that the configured ones lack: none for people who chose their relays themselves. */
+export function profileRelays(config: CliConfig): string[] {
+  return config.relays?.length ? [] : [...PROFILE_RELAYS];
 }
 
 /** The settings in effect, and which of them were set by the user. */

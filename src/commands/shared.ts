@@ -2,7 +2,8 @@
 import { Command, ValidationError } from "@cliffy/command";
 import { basename } from "@std/path";
 import { loadProject, project } from "../context.ts";
-import { short, shortNpub, time } from "../output.ts";
+import { short, time } from "../output.ts";
+import { person, shortPerson } from "../people.ts";
 import { cleanLine, cleanText } from "../redact.ts";
 import { toCliError } from "../rpc/errors.ts";
 import type {
@@ -145,7 +146,7 @@ export function relatedRockets(related: (Listing & { items: RelatedRocket[] }) |
   console.log(`\nOther rockets around it${related.truncated ? ` (${related.items.length} of ${related.total})` : ""}:`);
   for (const rocket of related.items) {
     line(
-      `  ${rocket.name}${rocket.unvouched ? ` ${UNVOUCHED}` : ""}  by ${shortNpub(rocket.creator)}  ${
+      `  ${rocket.name}${rocket.unvouched ? ` ${UNVOUCHED}` : ""}  by ${shortPerson(rocket.creator)}  ${
         relationText(rocket)
       }${rocket.hasRepository ? "; has code" : ""}`,
     );
@@ -158,7 +159,7 @@ export function block(text: string, indent = "  "): void {
 }
 
 export function comment(item: CommentDto & Pick<SolutionDto, "declined">): void {
-  console.log(`${short(item.id, 8)}  ${time(item.at)}  ${item.by}${item.declined ? "  (declined)" : ""}`);
+  console.log(`${short(item.id, 8)}  ${time(item.at)}  ${person(item.by)}${item.declined ? "  (declined)" : ""}`);
   block(item.content);
   if (item.truncated) console.log("  (cut; --full shows all)");
 }

@@ -1,5 +1,6 @@
 import { withDaemon } from "../context.ts";
-import { fields, output, short, table, time } from "../output.ts";
+import { fields, short, show, table, time } from "../output.ts";
+import { isNamed, person, shortPerson, withNames } from "../people.ts";
 import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, WorkContext, WorkRow } from "../rpc/types.ts";
 import { parseSince } from "../watch-cursor.ts";
 import { renderDetail } from "./problem.ts";
@@ -34,7 +35,7 @@ function renderClaims(claims: MyClaim[]): void {
     ["problem", "state", "expires", "title"],
     claims.map((claim) => [
       nameOf(claim.problem),
-      claim.winner ? `${claim.state} (held by ${claim.winner.by.slice(0, 12)}…)` : claim.state,
+      claim.winner ? `${claim.state} (held by ${shortPerson(claim.winner.by)})` : claim.state,
       time(claim.expiresAt),
       claim.problem.title,
     ]),
@@ -42,9 +43,10 @@ function renderClaims(claims: MyClaim[]): void {
 }
 
 function renderMatch({ rocket, root, reason }: ProjectMatch): void {
-  line(rocket ? `${rocket.name}  ${rocket.coordinate}` : "(no rocket)");
+  const by = rocket && isNamed(rocket.creator) ? `  by ${shortPerson(rocket.creator)}` : "";
+  line(rocket ? `${rocket.name}  ${rocket.coordinate}${by}` : "(no rocket)");
   if (root) line(`  ${refLine(root)}`);
-  line(`  ${reason}`);
+  line(`  ${withNames(reason)}`);
 }
 
 function renderDiscovery({ candidates, reason, next, ...counts }: Discovery): void {
@@ -70,7 +72,7 @@ export const discoverCommand = readCommand(
   .action((options) =>
     withDaemon(options, async (rpc) => {
       const params = { ...readParams(options), here: await checkoutHere(options) };
-      output(options, await rpc.call("rocket.discover", params), renderDiscovery);
+      await show(rpc, options, await rpc.call("rocket.discover", params), renderDiscovery);
     })
   );
 
@@ -92,7 +94,7 @@ function renderWork(row: WorkRow, context: WorkContext | undefined): void {
     say("you are", row.you?.roles?.join(", "));
     say("you may also", row.you?.allowed?.join(", "));
   }
-  for (const { note } of row.notes ?? []) say("note", note);
+  for (const { note } of row.notes ?? []) say("note", withNames(note));
 }
 
 function renderNext(list: NextList): void {
@@ -114,7 +116,7 @@ function renderNext(list: NextList): void {
     if (selected?.note) line(`careful: ${selected.note}`);
     line(`you may: ${you.allowed.join(", ") || "only read"}${you.roles ? ` (${you.roles.join(", ")})` : ""}`);
   }
-  for (const { note } of list.notes ?? []) line(`all: ${note}`);
+  for (const { note } of list.notes ?? []) line(`all: ${withNames(note)}`);
   if (context || list.problems.some(({ rank }) => rank)) {
     for (const row of list.problems) {
       console.log("");
@@ -180,7 +182,7 @@ export const nextCommand = readCommand(
         updatedSince: updatedSince === undefined ? undefined : parseSince(updatedSince),
       };
       const params = { ...readParams(options), ...scope, ...filters, explain, withContext, coordinates, limit };
-      output(options, await rpc.call("problem.next", params), renderNext);
+      await show(rpc, options, await rpc.call("problem.next", params), renderNext);
     })
   );
 
@@ -192,7 +194,7 @@ function renderContext(context: ProblemContext): void {
     renderMatch(context.here);
     console.log("");
   }
-  for (const { note } of context.notes ?? []) line(`note: ${note}`);
+  for (const { note } of context.notes ?? []) line(`note: ${withNames(note)}`);
   fields([
     ["can start", context.startable ? "yes" : "no"],
     ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
@@ -210,11 +212,17 @@ function renderContext(context: ProblemContext): void {
       "code",
       `${coordinate} (from ${from.map(sourceText).join(", ")})`,
     ]),
-    ["you", you.key ? `${you.key}${you.roles.length ? ` (${you.roles.join(", ")})` : ""}` : "no signer; read only"],
-    ["you may", you.allowed.map((action) => you.notes?.[action] ? `${action} (${you.notes[action]})` : action)],
+    [
+      "you",
+      you.key ? `${person(you.key)}${you.roles.length ? ` (${you.roles.join(", ")})` : ""}` : "no signer; read only",
+    ],
+    [
+      "you may",
+      you.allowed.map((action) => you.notes?.[action] ? `${action} (${withNames(you.notes[action])})` : action),
+    ],
     ["may set status", you.statuses],
   ]);
-  for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${reason}`);
+  for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${withNames(reason)}`);
   relatedRockets(context.related);
   const sections = [
     [`Above it, nearest first${above.truncated ? ` (${above.items.length} of ${above.total})` : ""}`, above.items],
@@ -228,7 +236,7 @@ function renderContext(context: ProblemContext): void {
   }
   const { pendingClaims } = context;
   for (const claim of pendingClaims?.items ?? []) {
-    line(`claim waiting for a maintainer: ${claim.id} by ${claim.by}`);
+    line(`claim waiting for a maintainer: ${claim.id} by ${person(claim.by)}`);
   }
   if (pendingClaims?.truncated) line(`(${pendingClaims.total} claims wait in all)`);
   const talks = [
@@ -265,7 +273,7 @@ export const contextCommand = readCommand(
     withDaemon(options, async (rpc) => {
       const selected = options.here ? { here: await checkoutHere(options) } : selectedParams(options);
       const params = { ...readParams(options), ref, full: options.full, ...selected };
-      output(options, await rpc.call("problem.context", params), renderContext);
+      await show(rpc, options, await rpc.call("problem.context", params), renderContext);
     })
   );
 
@@ -280,7 +288,8 @@ export const claimsCommand = readCommand("List your claims that still run, and w
   .action((options) =>
     withDaemon(options, async (rpc) => {
       const { all, key, coordinates, limit } = options;
-      output(
+      await show(
+        rpc,
         options,
         await rpc.call("problem.claims", { ...readParams(options), all, key, coordinates, limit }),
         (result) => {

@@ -55,6 +55,7 @@ import type { DaemonSession, Handlers, SessionStatus } from "./main.ts";
 import { log } from "./main.ts";
 import { sessionHandlers } from "./methods/index.ts";
 import { createPool } from "./pool.ts";
+import { Profiles, type ProfileTimings } from "./profiles.ts";
 import { publishEvent } from "./publish.ts";
 import type { HandlerContext } from "./server.ts";
 
@@ -84,6 +85,8 @@ export interface SessionAccess {
   readonly store: NostrEventStore;
   /** Keeps the cache current and answers reads; contacts no relay until the first one. */
   readonly feed: Feed;
+  /** The names of people. */
+  readonly profiles: Profiles;
   /** The key writes are signed with, now and whenever it changes. Emits nothing before the signer has told its key. */
   readonly pubkey$: Observable<string | undefined>;
   config(): Promise<CliConfig>;
@@ -128,6 +131,7 @@ export interface SessionOptions {
   lookup?: Lookup;
   /** Shorter waits and smaller limits for reads. */
   feed?: ConstructorParameters<typeof Feed>[1];
+  profiles?: Partial<ProfileTimings>;
 }
 
 interface ActiveSigner {
@@ -214,6 +218,7 @@ export class Session implements DaemonSession, SessionControl {
   readonly wake$ = new Subject<void>();
   readonly pool: RelayPool = createPool(this.wake$);
   readonly feed: Feed;
+  readonly profiles: Profiles;
   readonly #signers: SignerStore;
   readonly #key?: string;
   readonly #connectTimeout: number;
@@ -238,6 +243,7 @@ export class Session implements DaemonSession, SessionControl {
     this.#signers = options.signers ?? new SignerStore(paths);
     this.lookup = options.lookup;
     this.feed = new Feed(this, options.feed);
+    this.profiles = new Profiles(this, options.profiles);
   }
 
   readonly pubkey$: Observable<string | undefined> = this.#signer$.pipe(
@@ -288,6 +294,7 @@ export class Session implements DaemonSession, SessionControl {
     for (const running$ of [this.#signerQueue.run$, this.#configQueue.run$, this.#signer$.pipe(switchMap(holding))]) {
       this.#root.add(running$.subscribe());
     }
+    this.#root.add(this.profiles.run$.subscribe());
     void this.#signerQueue.add(() => this.#restore());
     // Its errors belong to the reads that meet them.
     this.#root.add(this.feed.run$.pipe(retry({ delay: () => timer(RECOVER) })).subscribe());
@@ -520,6 +527,7 @@ export class Session implements DaemonSession, SessionControl {
   async dispose(): Promise<void> {
     this.#stopping.abort();
     this.feed.dispose();
+    this.profiles.dispose();
     // Let a signer change finish writing, but a keychain prompt nobody answers must not hold up the shutdown.
     if (this.#signer$.observed) {
       await withSignal(this.#signerQueue.add(async () => {}), AbortSignal.timeout(5_000)).catch(() => {});

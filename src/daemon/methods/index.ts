@@ -6,6 +6,7 @@ import { cacheHandlers } from "./cache.ts";
 import { meritWriteHandlers } from "./merit-write.ts";
 import { problemHandlers } from "./problem.ts";
 import { problemWriteHandlers } from "./problem-write.ts";
+import { profileHandlers } from "./profile.ts";
 import { rocketHandlers } from "./rocket.ts";
 import { rocketWriteHandlers } from "./rocket-write.ts";
 import { signerHandlers } from "./signer.ts";
@@ -21,6 +22,7 @@ export function sessionHandlers(session: SessionControl): Handlers {
     ...signerHandlers(session),
     ...configHandlers(session),
     ...cacheHandlers(session),
+    ...profileHandlers(session),
     ...reading({ ...problemHandlers(session), ...rocketHandlers(session) }),
     ...writing({
       ...problemWriteHandlers(session),

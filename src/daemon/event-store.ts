@@ -11,6 +11,7 @@ import { type Filter, matchFilters } from "applesauce-core/helpers/filter";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 import { NativeSqliteEventDatabase } from "applesauce-sqlite/native";
 import { NEVER } from "rxjs";
+import { PROFILE_KIND } from "../protocol/mod.ts";
 import { log } from "./main.ts";
 
 const DELETION = 5;
@@ -78,11 +79,12 @@ class CacheDatabase extends NativeSqliteEventDatabase {
   readonly #unsaved = new Map<string, NostrEvent>();
   readonly #unremoved = new Set<string>();
   #error?: string;
+  /** How many events are held, not counting profiles: they only give names to what the others say. */
   size: number;
 
   constructor(db: DatabaseSync) {
     super(db);
-    this.size = Number(db.prepare("SELECT count(*) AS n FROM events").get()?.n ?? 0);
+    this.size = Number(db.prepare("SELECT count(*) AS n FROM events WHERE kind != ?").get(PROFILE_KIND)?.n ?? 0);
   }
 
   /** Why some changes are in memory only; undefined when all are saved. */
@@ -94,6 +96,11 @@ class CacheDatabase extends NativeSqliteEventDatabase {
 
   /** `event` must be new. */
   override add(event: NostrEvent): NostrEvent {
+    if (event.kind === PROFILE_KIND) {
+      // One that cannot be saved is no gap in the cache: the name is missing, and is asked for again.
+      this.#save(event);
+      return event;
+    }
     this.size++;
     if (this.#save(event)) this.catchUp();
     else this.#unsaved.set(event.id, event);
@@ -101,7 +108,9 @@ class CacheDatabase extends NativeSqliteEventDatabase {
   }
 
   override remove(id: string): boolean {
-    const known = this.hasEvent(id);
+    const held = this.getEvent(id);
+    const known = held !== undefined;
+    if (held?.kind === PROFILE_KIND) return super.remove(id);
     if (!this.#unsaved.delete(id) && !super.remove(id) && known) {
       this.#failed("cannot delete");
       this.#unremoved.add(id);
@@ -321,9 +330,14 @@ export class NostrEventStore extends AsyncEventStore {
     return (await this.getReplaceableHistory(kind, pubkey, identifier))[0];
   }
 
-  /** How many events are held. */
+  /** How many events are held, not counting profiles. */
   count(): number {
     return this.#events.size;
+  }
+
+  /** How many profiles are held. */
+  profileCount(): number {
+    return Number(this.#db.prepare("SELECT count(*) AS n FROM events WHERE kind = ?").get(PROFILE_KIND)?.n ?? 0);
   }
 
   /** Run between complete event admissions, including all removals caused by a deletion. */

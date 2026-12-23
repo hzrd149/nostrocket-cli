@@ -1,6 +1,7 @@
 import { Command } from "@cliffy/command";
 import { withDaemon } from "../context.ts";
-import { fields, output, short, shortNpub, table, time } from "../output.ts";
+import { fields, short, show, table, time } from "../output.ts";
+import { person, shortPerson, withNames } from "../people.ts";
 import type { MeritShow } from "../rpc/types.ts";
 import * as write from "./merit-write.ts";
 import { MERIT_STATES } from "../rpc/types.ts";
@@ -30,18 +31,20 @@ function renderShow(request: MeritShow): void {
     ["request", request.id],
     ["state", request.state],
     ["rocket", request.rocket],
-    ["by", request.by],
+    ["by", person(request.by)],
     ["at", time(request.at)],
     ["merits", request.merits],
     ["sats", request.sats],
     ["problem", request.problem],
     ["about", request.about],
     ["solution", request.solutions.map((solution) => solution.value)],
-    ["caution", request.cautions],
+    ["caution", request.cautions?.map(withNames)],
     ["for", tally && `${tally.ratify} of ${tally.total} votepower; needs more than half`],
     ["against", tally && `${tally.blackball} of ${tally.total} votepower; 2% blocks it`],
   ]);
-  for (const vote of tally?.votes ?? []) line(`  ${vote.vote.padEnd(9)}  ${vote.by}  votepower ${vote.votepower}`);
+  for (const vote of tally?.votes ?? []) {
+    line(`  ${vote.vote.padEnd(9)}  ${person(vote.by)}  votepower ${vote.votepower}`);
+  }
 }
 
 /** `nostrocket merit …`. */
@@ -68,14 +71,14 @@ export const meritCommand = new Command()
         withDaemon(options, async (rpc) => {
           const { state, mine, limit } = options;
           const params = { ...readParams(options), rocket: rocketOf(options), state, mine, limit };
-          output(options, await rpc.call("merit.list", params), (list) => {
+          await show(rpc, options, await rpc.call("merit.list", params), (list) => {
             table(
               ["id", "rocket", "at", "by", "merits", "state", "about"],
               list.requests.map((it) => [
                 short(it.id, 8),
                 rocketName(it.rocket ?? list.rocket),
                 day(it.at),
-                shortNpub(it.by),
+                shortPerson(it.by),
                 it.merits,
                 it.state,
                 short(it.about, 60),
@@ -96,7 +99,8 @@ export const meritCommand = new Command()
         withDaemon(
           options,
           async (rpc) =>
-            output(
+            await show(
+              rpc,
               options,
               await rpc.call("merit.show", { ...readParams(options), ref, full: options.full }),
               renderShow,
@@ -134,7 +138,7 @@ export const productCommand = new Command()
         withDaemon(options, async (rpc) => {
           const { full, limit } = options;
           const params = { ...readParams(options), rocket: rocketOf(options), full, limit };
-          output(options, await rpc.call("product.list", params), (list) => {
+          await show(rpc, options, await rpc.call("product.list", params), (list) => {
             table(
               ["id", "rocket", "sats", "name", ""],
               list.products.map((it) => [
@@ -168,14 +172,14 @@ export const auctionCommand = new Command()
       .action((options) =>
         withDaemon(options, async (rpc) => {
           const params = { ...readParams(options), rocket: rocketOf(options), limit: options.limit };
-          output(options, await rpc.call("auction.list", params), (list) => {
+          await show(rpc, options, await rpc.call("auction.list", params), (list) => {
             table(
               ["id", "rocket", "at", "seller", "merits", "sats from", "to", ""],
               list.auctions.map((it) => [
                 short(it.id, 8),
                 rocketName(it.rocket),
                 day(it.at),
-                shortNpub(it.by),
+                shortPerson(it.by),
                 it.merits,
                 it.startPrice,
                 it.endPrice,
@@ -205,10 +209,12 @@ export const addressCommand = new Command()
       .action((options) =>
         withDaemon(options, async (rpc) => {
           const params = { ...readParams(options), rocket: rocketOf(options), limit: options.limit };
-          output(options, await rpc.call("address.list", params), (list) => {
+          await show(rpc, options, await rpc.call("address.list", params), (list) => {
             table(
               ["address", "by", "at", "rocket"],
-              list.addresses.map((it) => [it.address, shortNpub(it.by), day(it.at), rocketName(it.rocket) || "(all)"]),
+              list.addresses.map((
+                it,
+              ) => [it.address, shortPerson(it.by), day(it.at), rocketName(it.rocket) || "(all)"]),
             );
             footer(list.addresses.length, list);
           });
