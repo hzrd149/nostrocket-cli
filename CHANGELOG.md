@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- See a repository's advertised browse URLs, clone addresses and patch relays in problem context.
+- When a rocket has no problem tree, `next` explains how to choose and save a root.
+- Request full problem coordinates from MCP with `coordinates: true` in lists and searches.
+- File a child under the checkout's configured backlog with `problem create --project-root` or MCP `project_root: true`.
+
 First release of `nostrocket`, a command line for the Nostrocket problem tracker, merits and rockets on Nostr.
 
 - Find work with `next` and `context`, in any rocket or, with `--here`, in the project of the repository you are in.

@@ -12,6 +12,7 @@ Pass `--json` to every command: one JSON value on stdout; warnings, progress and
 a `--`: what follows that is text. `--help` on any command lists its options and examples. A problem is named by an ID
 prefix (4 or more characters), coordinate, naddr or exact title. If the user needs the coordinate (`31971:owner:id`) for another app, `problem show` has
 it, and `--coordinates` adds it to `next`, `claims` and the problem lists.
+MCP clients can pass `coordinates: true` to `next_problems` and `list_problems`, including searches.
 
 Whatever you read begins with `freshness`. Only when its `complete` is true does "not there" mean that it does not
 exist. Otherwise `gaps` names the relays that may have more, and `--refresh` asks them again.
@@ -138,7 +139,11 @@ that the user means that one, because a cloned repository can name any. `--all-t
    nostrocket problem comment 3f2a91c0 --file note.md --json
    nostrocket problem search relay timeout --json
    nostrocket problem create "Relay list is hardcoded" --parent 3f2a91c0 --file problem.md --json
+   nostrocket problem create "No way to filter local results" --project-root --dry-run --json
    ```
+
+   `--project-root` explicitly uses the configured `root` as the parent; the preview names it before you publish.
+   In MCP, use `project_root: true` on `create_problem`.
 
 3. **Solve.** The proof is an https address of work that is finished and public. A maintainer decides; watch for
    comments.
