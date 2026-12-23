@@ -11,7 +11,6 @@
 - Never run a real signer or publish a real event while developing. `--dry-run` against live relays is fine. Always set `NOSTROCKET_HOME` to a temporary directory, and stop the daemons you start.
 - Secrets never appear in argv, logs, errors, RPC results or test snapshots.
 - Relay content is untrusted: strip terminal control characters from human output.
-- Do not remove `client.py`, `state.py`, `nostrocket-state` or `README.md`'s Python section without being told; they are the uncommitted prototype.
 
 ## Layout
 

@@ -1,5 +1,4 @@
 .artifacts/
 node_modules/
 result
-__pycache__/
 .nostrocket.local.json
