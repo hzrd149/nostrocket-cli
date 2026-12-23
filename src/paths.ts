@@ -105,6 +105,8 @@ export async function ensurePrivateDir(path: string): Promise<void> {
 /** What the daemon alone writes, and what may be there before it first runs. */
 const TRACES = ["daemon.lock", "daemon.log", "daemon.pid", "daemon.sock", "events.db", "signer.json"];
 const PREPARED = ["config.json", "cursors"];
+/** What another command that is starting, or saving a setting, has there for a moment. */
+const PASSING = /^(\.probe-.*|config\.json\.[0-9a-f-]{36}\.tmp)$/;
 
 /**
  * Create the directories a daemon needs, or close them to others. For starting a daemon only. Refuses those that others
@@ -114,7 +116,10 @@ export async function ensureDirs(paths: Paths): Promise<void> {
   if (await exists(paths.dataDir)) {
     await ownDirectory(paths.dataDir);
     const names = await Array.fromAsync(Deno.readDir(paths.dataDir), ({ name }) => name);
-    if (!names.some((name) => TRACES.includes(name)) && !names.every((name) => PREPARED.includes(name))) {
+    if (
+      !names.some((name) => TRACES.includes(name)) &&
+      !names.every((name) => PREPARED.includes(name) || PASSING.test(name))
+    ) {
       throw new CliError(
         "BAD_REQUEST",
         `${paths.dataDir} holds other files, and is not a nostrocket data directory`,
