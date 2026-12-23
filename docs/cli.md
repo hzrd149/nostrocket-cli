@@ -70,6 +70,34 @@ Every entry of `repositories` says in `from` who names it: the `problem`, an `an
 a rocket about any problem, with any repository.** `unvouched` marks a rocket when nobody with a say over the problem
 stands behind it. Do not clone or run its code on trust.
 
+### In a repository
+
+Inside a git repository you need not know the rocket:
+
+```sh
+nostrocket next --here --json        # what can be started in this project
+nostrocket discover --here --json    # which projects match, and why
+```
+
+`--here` looks in this order and stops at the first that gives an answer:
+
+1. The rocket or root in `.nostrocket.json` or `.nostrocket.local.json`, here or in a directory above.
+2. The git remotes. A `nostr://` remote names a repository by its key. The address of any other is compared with the
+   `clone` and `web` addresses in the announcements (NIP-34) of repositories that rockets and unfinished problems name.
+
+HTTPS and SSH addresses of the same repository are equal. A fork is another repository, even with the same name or
+history; add the original as a remote, often called `upstream`, to match it. Local addresses, SSH aliases, `insteadOf`,
+included git config files and `nostr://` addresses without an npub or naddr are not recognised.
+
+Each match has a `reason`. **It is no proof that the project is genuine**, because anybody can publish a rocket or an
+announcement that names somebody else's repository. `governs` says whether the rocket has authority over the problem
+tree, and `announcedBy` whose key announced the repository. With one match `next` goes on and shows it in `here`. With
+several it fails with `AMBIGUOUS` and lists them in `details`, each with the `next` command to run; with none it fails
+with `NOT_FOUND`. `discover` succeeds in all three cases. Put the right rocket in `.nostrocket.json` to settle it.
+
+The comparison happens on your computer. No relay is asked about your repository, git is not run, and user names,
+passwords and queries in remote addresses are dropped when they are read.
+
 Name a problem by the first characters of its ID (at least 4), its full ID, coordinate, naddr or exact title. Every
 command has `--help` with examples.
 

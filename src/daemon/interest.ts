@@ -12,6 +12,7 @@ import {
   type ProblemNode,
   PRODUCT_KIND,
   type Reference,
+  REPOSITORY_KIND,
   ROCKET_KIND,
 } from "../protocol/mod.ts";
 import type { Snapshot } from "./view.ts";
@@ -24,6 +25,7 @@ const MAX_IDS = 2_000;
 const MAX_HINTS = 5;
 const MAX_MISSING = 500;
 const MAX_ROOT_OWNERS = 50;
+const MAX_REPOSITORIES = 500;
 
 /** What the known problems and rockets make worth asking for, by topic. Best first, bounded. */
 export type Interest = Record<Topic, readonly string[]>;
@@ -55,7 +57,16 @@ const TOPICS = {
     }),
     live: true,
   },
-  /** Problem and rocket coordinates that may have been deleted. */
+  /** Coordinates of repositories that rockets and problems name. */
+  repositories: {
+    filter: (values: string[]): Filter => ({
+      kinds: [REPOSITORY_KIND],
+      authors: [...new Set(values.map(coordinateOwner))],
+      "#d": [...new Set(values.map((value) => value.split(":").slice(2).join(":")))],
+    }),
+    live: false,
+  },
+  /** Problem, rocket and repository coordinates that may have been deleted. */
   deletedAddresses: { filter: (values: string[]): Filter => ({ kinds: [DELETION_KIND], "#a": values }), live: true },
   /** Held events that may have been deleted. */
   deletedEvents: { filter: (values: string[]): Filter => ({ kinds: [DELETION_KIND], "#e": values }), live: true },
@@ -151,6 +162,14 @@ export function interestOf({ state, actions, requests, votes, auctions }: Snapsh
     const cited = [node.head?.claim?.eventId, ...(node.head?.patches ?? []).map((patch) => patch.eventId)];
     return [...wanted, ...cited.filter((id): id is string => id !== undefined && !held.has(id))];
   });
+  const repositories = take(
+    [
+      ...[...state.rockets.values()].map((rocket) => rocket.repositories),
+      ...nodes.map((node) => node.head?.repositories),
+    ]
+      .flatMap((named) => named?.map((repository) => repository.coordinate) ?? []),
+    MAX_REPOSITORIES,
+  );
   return {
     problems: problems.map((coordinate) => coordinate.slice(-64)),
     rootOwners,
@@ -162,7 +181,8 @@ export function interestOf({ state, actions, requests, votes, auctions }: Snapsh
     rocketAuthors: take(rockets.map(coordinateOwner), MAX_AUTHORS),
     actions: problems,
     commerce: rockets,
-    deletedAddresses: [...problems, ...rockets],
+    repositories,
+    deletedAddresses: [...problems, ...rockets, ...repositories],
     deletedEvents: take([
       ...nodes.flatMap((node) => (node.head ? [node.head] : node.candidates).map((revision) => revision.id)),
       ...[...actions.values()].flat().map((action) => action.id),

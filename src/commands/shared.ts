@@ -1,10 +1,11 @@
 /** Options and rendering the read commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
-import { project } from "../context.ts";
+import { loadProject, project } from "../context.ts";
 import { short, shortNpub, time } from "../output.ts";
 import { cleanLine, cleanText } from "../redact.ts";
 import { toCliError } from "../rpc/errors.ts";
 import type {
+  Checkout,
   CommentDto,
   Listing,
   ProblemRef,
@@ -34,6 +35,10 @@ export function scopeParams(options: { rocket?: string; root?: string; allTrees?
     : project(options);
   return { rocket, root };
 }
+
+/** What the working directory says about its project. Loaded on demand, as few commands need it. */
+export const checkoutHere = async (options: unknown): Promise<Checkout> =>
+  (await import("../checkout.ts")).readCheckout(Deno.cwd(), loadProject(options));
 
 /** `--rocket`, else the project file's. */
 export const rocketParam = (options: { rocket?: string }) => options.rocket ?? project(options).rocket;

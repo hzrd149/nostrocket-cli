@@ -105,6 +105,53 @@ export interface ScopeParams {
   root?: string;
 }
 
+/** What a client read in its working directory. The daemon matches it with what it knows, and tells no relay. */
+export interface Checkout {
+  /** What a project file sets, and the file's name. */
+  project?: { file: string; rocket?: string; root?: string };
+  /** Whether it is in a git repository. */
+  git: boolean;
+  /** Where its remotes are: `host/path` without credentials, or the coordinate a `nostr://` one names. */
+  remotes: string[];
+}
+
+/** A repository that a checkout has a remote of. */
+export interface RepositoryMatch {
+  coordinate: string;
+  /** The key that announced it. */
+  announcedBy: string;
+  /** The remote, without credentials. */
+  remote: string;
+  /** The remote names the coordinate itself, or is a `clone` or `web` address in the announcement. */
+  matched: "coordinate" | "clone" | "web";
+}
+
+/** A project that a checkout may belong to, and why. Anybody can publish a rocket that names any repository. */
+export interface ProjectMatch {
+  rocket?: Pick<RocketRow, "coordinate" | "name" | "creator">;
+  /** The problem at the top of what is relevant here. */
+  root?: ProblemRef;
+  /** Whether the rocket has authority over that problem. */
+  governs: boolean;
+  /** The rocket that has it instead. */
+  governedBy?: string;
+  /** What matched, unless a project file decided. */
+  repositories?: RepositoryMatch[];
+  /** The problems that name the repository, when the rocket itself does not. */
+  problems?: Listing & { items: (ProblemRef & { by: string })[] };
+  /** All of that in words. */
+  reason: string;
+}
+
+/** `discover`. */
+export interface Discovery extends Listing {
+  candidates: (ProjectMatch & { next: string })[];
+  /** What was found, or why nothing was. */
+  reason: string;
+  /** The command to go on with when nothing was found. */
+  next?: string;
+}
+
 /** Who holds a problem now. */
 export interface ClaimDto {
   id: string;
@@ -333,6 +380,8 @@ export interface ClaimList extends Listing {
 
 /** `next`: what could be started now, best first. */
 export interface NextList extends ProblemList {
+  /** With `here`: the project that the checkout matched. */
+  here?: ProjectMatch;
   /** `unvouched`: open children added by keys with no say over the problem, which therefore do not hold it up. */
   problems: (ProblemRow & { depth: number; unvouched?: number })[];
   /** Problems left out because a maintainer has to approve who does them, and the command that lists them. */

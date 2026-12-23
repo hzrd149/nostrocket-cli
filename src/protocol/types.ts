@@ -15,6 +15,8 @@ export const AUCTION_KIND = 1412;
 export const ADDRESS_KIND = 1413;
 export const PRODUCT_KIND = 1908;
 export const DELETION_KIND = 5;
+/** NIP-34 repository announcement. */
+export const REPOSITORY_KIND = 30617;
 
 /** A signed NIP-01 event. Structurally identical to Applesauce's `NostrEvent`. */
 export interface NostrEvent {

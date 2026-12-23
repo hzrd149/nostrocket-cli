@@ -38,6 +38,7 @@ import {
   statusOf,
 } from "../dto.ts";
 import type { Handlers } from "../main.ts";
+import { onlyProject } from "../here.ts";
 import { indexRockets, problemRepositories, problemRockets } from "../ownership.ts";
 import { parseKey, Reader, requireIdentity, type Scope } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
@@ -279,8 +280,9 @@ export function problemHandlers(session: SessionAccess): Handlers {
 
     "problem.next": async (params, ctx) => {
       const limit = checkLimit(params.limit, NEXT_LIMIT);
-      const reader = await Reader.open(session.feed, params, ctx);
-      const scope = await reader.scope(params);
+      const found = params.here && await onlyProject(session.feed, params, params.here, ctx);
+      const reader = found?.reader ?? await Reader.open(session.feed, params, ctx);
+      const scope = await reader.scope(found?.scope ?? params);
       const { top } = scope;
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
@@ -295,6 +297,7 @@ export function problemHandlers(session: SessionAccess): Handlers {
         )
         : [];
       return {
+        ...(found ? { here: found.match } : {}),
         ...counts,
         ...shared(
           snapshot,

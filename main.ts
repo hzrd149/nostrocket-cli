@@ -24,7 +24,7 @@ import { signerCommand } from "./src/commands/signer.ts";
 import { skillCommand } from "./src/commands/skill.ts";
 import { statusCommand } from "./src/commands/status.ts";
 import { watchCommand } from "./src/commands/watch.ts";
-import { claimsCommand, contextCommand, nextCommand } from "./src/commands/work.ts";
+import { claimsCommand, contextCommand, discoverCommand, nextCommand } from "./src/commands/work.ts";
 import { updateCommand } from "./src/commands/update.ts";
 import { EXIT, reportError } from "./src/output.ts";
 import { VERSION } from "./src/version.ts";
@@ -55,6 +55,7 @@ export const nostrocket: Command<any> = new Command()
   .action(function () {
     this.showHelp();
   })
+  .command("discover", discoverCommand)
   .command("next", nextCommand)
   .command("context", contextCommand)
   .command("claims", claimsCommand)

@@ -138,6 +138,11 @@ Deno.test("reads give what the CLI gives, and errors keep code, hint and details
 
   await same("next_problems", {}, ["next"]);
   await same("next_problems", { rocket: "Rocket", limit: 1 }, ["next", "--rocket", "Rocket", "--limit", "1"]);
+  // It goes by the server's directory, which is no repository here.
+  const here = await call("next_problems", { here: true });
+  expect([here.isError, here.data.error.code]).toEqual([true, "NOT_FOUND"]);
+  expect(here.data.error.message).toContain("no git repository");
+  expect((await call("next_problems", { here: true, rocket: "Rocket" })).data.error.code).toBe("BAD_REQUEST");
   await same("list_problems", { status: ["open"] }, ["problem", "list", "--status", "open"]);
   await same("list_problems", { query: "leaf" }, ["problem", "search", "leaf"]);
   await same("problem_tree", { root: "aaaa1" }, ["problem", "tree", "aaaa1"]);

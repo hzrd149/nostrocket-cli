@@ -42,12 +42,15 @@ import {
   parsePaymentAddress,
   parseProblem,
   parseProduct,
+  parseRepository,
   parseRocket,
   type PaymentAddress,
   PROBLEM_KIND,
   type ProblemState,
   type Product,
   PRODUCT_KIND,
+  REPOSITORY_KIND,
+  type RepositoryAnnouncement,
   ROCKET_KIND,
   selectRockets,
 } from "../protocol/mod.ts";
@@ -64,6 +67,7 @@ export const NOSTROCKET_KINDS = [
   PRODUCT_KIND,
   ROCKET_KIND,
   PROBLEM_KIND,
+  REPOSITORY_KIND,
 ];
 
 /** Whether an event has more characters than readers accept. */
@@ -90,6 +94,8 @@ export function isRelevant(event: NostrEvent): boolean {
       return parsePaymentAddress(event) !== undefined;
     case PRODUCT_KIND:
       return parseProduct(event) !== undefined;
+    case REPOSITORY_KIND:
+      return parseRepository(event) !== undefined;
     case DELETION_KIND:
       return event.tags.some(([name, value]) => (name === "e" || name === "a") && !!value);
     default:
@@ -108,7 +114,7 @@ export type Change =
 export type Revision = Change & { revision: number };
 
 type Events = ReadonlyMap<string, NostrEvent>;
-type Part = "problems" | "actions" | "commerce";
+type Part = "problems" | "actions" | "commerce" | "repositories";
 
 /** The cached events, by what has to be rebuilt when they change. A part that did not change keeps its identity. */
 export interface Held extends Readonly<Record<Part, Events>> {
@@ -135,6 +141,8 @@ export interface Snapshot {
   readonly products: readonly Product[];
   readonly auctions: readonly Auction[];
   readonly addresses: readonly PaymentAddress[];
+  /** Announcements of repositories that rockets and problems name, by coordinate. */
+  readonly repositories: ReadonlyMap<string, RepositoryAnnouncement>;
 }
 
 const MAX_FOLLOWED = 100;
@@ -153,6 +161,8 @@ const partOf = (kind: number): Part =>
     ? "actions"
     : kind === PROBLEM_KIND || kind === ROCKET_KIND || kind === DELETION_KIND
     ? "problems"
+    : kind === REPOSITORY_KIND
+    ? "repositories"
     : "commerce";
 
 const newest = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) =>
@@ -162,6 +172,7 @@ export const NOTHING_HELD: Held = {
   problems: new Map(),
   actions: new Map(),
   commerce: new Map(),
+  repositories: new Map(),
   followed: [],
   revision: 0,
 };
@@ -224,6 +235,9 @@ export function buildSnapshot(held: Held, now: number, old?: Snapshot): Snapshot
     // First, because it may be the old snapshot as a whole.
     ...(old?.held.commerce === held.commerce ? old : commerce([...held.commerce.values()])),
     ...(same ? pickProblems(old) : problems(held, now)),
+    repositories: old?.held.repositories === held.repositories
+      ? old.repositories
+      : announcements([...held.repositories.values()]),
     actions: old?.held.actions === held.actions ? old.actions : indexActions([...held.actions.values()]),
     held,
   };
@@ -276,15 +290,24 @@ export function snapshots$(load: () => Promise<NostrEvent[]>, changes$: Observab
   const batches$ = changes$.pipe(connect((shared$) => shared$.pipe(buffer(shared$.pipe(auditTime(SETTLE))))));
   return merge(batches$, stored$).pipe(
     scan(applyChanges, NOTHING_HELD),
-    throttle((held) => timer((held.problems.size + held.actions.size + held.commerce.size) * PACE), {
-      leading: true,
-      trailing: true,
-    }),
+    throttle(
+      (held) => timer((held.problems.size + held.actions.size + held.commerce.size + held.repositories.size) * PACE),
+      {
+        leading: true,
+        trailing: true,
+      },
+    ),
     switchMap((held) => clock$(held).pipe(map((now) => ({ held, now })))),
     scan((old: Snapshot | undefined, { held, now }) => buildSnapshot(held, now, old), undefined),
     // `scan` types its seed into the result, but only ever emits snapshots.
     map((snapshot) => snapshot!),
   );
+}
+
+/** The latest announcement of each repository. */
+function announcements(events: NostrEvent[]): Snapshot["repositories"] {
+  const oldestFirst = events.flatMap((event) => parseRepository(event) ?? []).sort((a, b) => newest(b, a));
+  return new Map(oldestFirst.map((item) => [item.coordinate, item]));
 }
 
 function commerce(events: NostrEvent[]): Pick<Snapshot, "requests" | "votes" | "products" | "auctions" | "addresses"> {

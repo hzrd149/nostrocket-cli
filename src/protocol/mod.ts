@@ -28,6 +28,8 @@ export {
   ProtocolError,
   type ProtocolErrorCode,
   type Reference,
+  REPOSITORY_COORDINATE,
+  REPOSITORY_KIND,
   ROCKET_KIND,
   type UnsignedTemplate,
 } from "./types.ts";
@@ -43,6 +45,7 @@ export {
   type ProblemStatus,
   STATUS_TRANSITIONS,
 } from "./problem.ts";
+export { parseRepository, type RepositoryAnnouncement } from "./repository.ts";
 export { type ProblemRole } from "./authority.ts";
 export { deletionFor, type DeletionIndex, type DeletionMark, indexDeletions } from "./deletions.ts";
 export {

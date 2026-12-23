@@ -3,6 +3,7 @@ import { CliError } from "../../rpc/errors.ts";
 import { MERIT_STATES } from "../../rpc/types.ts";
 import { meritRow, npub, oneLine, page, problemRef, references, rocketRow, tallyOf, totalVotepower } from "../dto.ts";
 import type { Handlers } from "../main.ts";
+import { discover } from "../here.ts";
 import { indexRockets, isVouched, problemRockets, rocketStats, startableCounter } from "../ownership.ts";
 import { Reader, requireIdentity } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
@@ -15,6 +16,8 @@ const HISTORY_TIME = 15_000;
 
 export function rocketHandlers(session: SessionAccess): Handlers {
   return {
+    "rocket.discover": async (params, ctx) => await discover(session.feed, params, params.here, ctx),
+
     "rocket.list": async (params, ctx) => {
       const limit = checkLimit(params.limit, LIMIT);
       const { snapshot, now } = await Reader.open(session.feed, params, ctx);

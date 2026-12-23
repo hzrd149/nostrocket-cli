@@ -1,9 +1,10 @@
 import { withDaemon } from "../context.ts";
 import { fields, output, short, table, time } from "../output.ts";
-import type { MyClaim, NextList, ProblemContext, RepositorySource } from "../rpc/types.ts";
+import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, RepositorySource } from "../rpc/types.ts";
 import { renderDetail } from "./problem.ts";
 import {
   ALL_HELP,
+  checkoutHere,
   comment,
   footer,
   LIMIT_HELP,
@@ -34,7 +35,44 @@ function renderClaims(claims: MyClaim[]): void {
   );
 }
 
+function renderMatch({ rocket, root, reason }: ProjectMatch): void {
+  line(rocket ? `${rocket.name}  ${rocket.coordinate}` : "(no rocket)");
+  if (root) line(`  ${refLine(root)}`);
+  line(`  ${reason}`);
+}
+
+function renderDiscovery({ candidates, reason, next, ...counts }: Discovery): void {
+  line(reason);
+  for (const candidate of candidates) {
+    console.log("");
+    renderMatch(candidate);
+    line(`  next: ${candidate.next}`);
+  }
+  if (next) line(`next: ${next}`);
+  if (counts.truncated) line(`${candidates.length} of ${counts.total} shown`);
+}
+
+/** `nostrocket discover`. */
+export const discoverCommand = readCommand(
+  "Find the rockets and problems that belong to the repository you are in.\n\n" +
+    "It goes by .nostrocket.json, else by the git remotes, which it compares with the repositories that rockets and " +
+    "problems name. That happens on this computer: no relay is told about the repository. Anybody can publish a " +
+    "rocket that names any repository, so look at who vouches for a match.",
+)
+  .option("--here", "The repository of the current directory.", { required: true })
+  .example("Which project is this", "nostrocket discover --here --json")
+  .action((options) =>
+    withDaemon(options, async (rpc) => {
+      const params = { ...readParams(options), here: await checkoutHere(options) };
+      output(options, await rpc.call("rocket.discover", params), renderDiscovery);
+    })
+  );
+
 function renderNext(list: NextList): void {
+  if (list.here) {
+    renderMatch(list.here);
+    console.log("");
+  }
   if (list.yours) {
     console.log("You hold these; finish them first:");
     renderClaims(list.yours);
@@ -68,11 +106,16 @@ export const nextCommand = readCommand(
   .option("--rocket <rocket:string>", ROCKET_HELP)
   .option("--root <problem:string>", ROOT_HELP)
   .option("--all-trees", ALL_HELP, { conflicts: ["rocket", "root"] })
+  .option("--here", "Only the project of the repository you are in; see `discover`.", {
+    conflicts: ["rocket", "root", "all-trees"],
+  })
   .option("--limit <count:integer>", LIMIT_HELP(10), whole)
+  .example("In a repository", "nostrocket next --here --json")
   .example("The best one to start", "nostrocket next --rocket Routstr --limit 1 --json")
   .action((options) =>
     withDaemon(options, async (rpc) => {
-      const params = { ...readParams(options), ...scopeParams(options), limit: options.limit };
+      const scope = options.here ? { here: await checkoutHere(options) } : scopeParams(options);
+      const params = { ...readParams(options), ...scope, limit: options.limit };
       output(options, await rpc.call("problem.next", params), renderNext);
     })
   );

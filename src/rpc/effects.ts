@@ -19,7 +19,7 @@ interface Signs {
 }
 
 /** Quote a word for a shell. */
-const word = (value: unknown) =>
+export const word = (value: unknown) =>
   /^[\w:.@/-]+$/.test(`${value}`) ? `${value}` : `'${`${value}`.replace(/'/g, "'\\''")}'`;
 const signs = (retry: Signs["retry"], check: Signs["check"]): Signs => ({ retry, check });
 const revision = signs("safe", ({ ref }) => `nostrocket problem history ${word(ref)} --refresh`);
@@ -58,6 +58,7 @@ export const EFFECTS: Record<MethodName, Effect> = {
   "problem.next": "none",
   "problem.context": "none",
   "problem.claims": "none",
+  "rocket.discover": "none",
   "rocket.list": "none",
   "rocket.show": "none",
   "rocket.history": "none",

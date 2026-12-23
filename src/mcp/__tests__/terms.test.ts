@@ -28,6 +28,9 @@ Deno.test("every command the daemon suggests for a tool's own writes is a valid 
     `nostrocket problem show ${ID} --full`,
     `nostrocket problem status ${ID} patched --solution ${ID}`,
     "nostrocket next",
+    `nostrocket next --rocket '31108:${ID}:My X' --root ${ID} --json`,
+    `nostrocket rocket show 31108:${ID}:X --json`,
+    "nostrocket rocket list --json",
   ].map((line) => ["", line]);
   for (const [method, line] of [...used, ...others]) {
     const call = toolCall(line);

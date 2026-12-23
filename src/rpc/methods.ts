@@ -1,11 +1,13 @@
 import type {
   AddressList,
   AuctionList,
+  Checkout,
   ClaimList,
   CommentList,
   ConfigDto,
   ConfirmOptions,
   DaemonStatus,
+  Discovery,
   ExpectOptions,
   MeritList,
   MeritShow,
@@ -97,8 +99,8 @@ export interface ProblemReadMethods {
   "problem.show": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemShow };
   "problem.history": { params: OneParams; result: ProblemHistory };
   "problem.comments": { params: OneParams & { limit?: number }; result: CommentList };
-  /** Problems that could be started now, best first. */
-  "problem.next": { params: ListParams & ScopeParams; result: NextList };
+  /** Problems that could be started now, best first. `here` takes the place of a scope. */
+  "problem.next": { params: ListParams & ScopeParams & { here?: Checkout }; result: NextList };
   /** Everything needed to start on one problem. */
   "problem.context": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemContext };
   /** Claims of the current key, or of `key`. */
@@ -106,6 +108,8 @@ export interface ProblemReadMethods {
 }
 
 export interface RocketReadMethods {
+  /** Projects that a checkout may belong to. */
+  "rocket.discover": { params: ReadOptions & { here: Checkout }; result: Discovery };
   /** `stats` adds what each rocket has to work on; `active` keeps those with something to start. */
   "rocket.list": { params: ListParams & { stats?: boolean; active?: boolean }; result: RocketList };
   "rocket.show": { params: OneParams; result: RocketShow };

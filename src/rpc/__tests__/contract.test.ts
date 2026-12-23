@@ -26,6 +26,7 @@ const METHODS: { [M in MethodName]: "core" | "session" } = {
   "problem.next": "session",
   "problem.context": "session",
   "problem.claims": "session",
+  "rocket.discover": "session",
   "rocket.list": "session",
   "rocket.show": "session",
   "rocket.history": "session",

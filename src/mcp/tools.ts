@@ -5,7 +5,7 @@
 // @ts-types="@modelcontextprotocol/sdk/types"
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { rocketParam, scopeParams } from "../commands/shared.ts";
+import { checkoutHere, rocketParam, scopeParams } from "../commands/shared.ts";
 import { globals } from "../context.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
 import { type Effect, EFFECTS } from "../rpc/effects.ts";
@@ -131,8 +131,22 @@ const TOOLS: Tool[] = [
       "proposed solution, then deepest in the tree, then oldest. `rfm` counts those left out because a maintainer has " +
       "to approve who does them.",
     methods: ["problem.next"],
-    input: { rocket, root, everywhere, limit: limit(10), refresh },
-    run: (input, ctx) => ctx.call("problem.next", { ...scope(input, ctx), limit: input.limit, refresh: input.refresh }),
+    input: {
+      rocket,
+      root,
+      everywhere,
+      here: z.boolean().describe("Only the project of the repository you work in, by its git remotes").optional(),
+      limit: limit(10),
+      refresh,
+    },
+    run: async (input, ctx) => {
+      const { here, limit, refresh } = input;
+      if (!here) return ctx.call("problem.next", { ...scope(input, ctx), limit, refresh });
+      if (input.rocket !== undefined || input.root !== undefined || input.everywhere) {
+        throw new CliError("BAD_REQUEST", "Give here, or rocket, root or everywhere, not both");
+      }
+      return ctx.call("problem.next", { here: await checkoutHere(globals(ctx.options)), limit, refresh });
+    },
   }),
   tool({
     name: "list_problems",

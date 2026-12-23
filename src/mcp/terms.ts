@@ -40,7 +40,10 @@ const rocket = (view?: string) => ({ operands: [rocket], common }: Command) => (
 const TOOLS: Record<string, (command: Command) => ToolCall> = {
   "status": () => ({ tool: "status", arguments: {} }),
   "signer status": () => ({ tool: "status", arguments: {} }),
-  "next": ({ common }) => ({ tool: "next_problems", arguments: common }),
+  "next": ({ options: { rocket, root }, common }) => ({
+    tool: "next_problems",
+    arguments: { rocket, root, ...common },
+  }),
   "claims": ({ common }) => ({ tool: "next_problems", arguments: { everywhere: true, ...common } }),
   "context": one("get_problem"),
   "problem show": one("get_problem"),

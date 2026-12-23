@@ -39,7 +39,8 @@ export function project(options: unknown): ProjectFile {
 
 let loaded: ProjectChoices | undefined;
 
-function loadProject(options: unknown): ProjectChoices {
+/** What the project files set, and which file does. */
+export function loadProject(options: unknown): ProjectChoices {
   if (loaded) return loaded;
   const json = (options as { json?: unknown } | undefined)?.json === true;
   const { choices, warnings } = findProject(Deno.cwd());

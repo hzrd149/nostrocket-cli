@@ -1,0 +1,93 @@
+import { expect } from "@std/expect";
+import { npubEncode, nsecEncode } from "applesauce-core/helpers/pointers";
+import { Cli } from "../../testing/cli.ts";
+import { problemAt, problemEvent, rocketEvent, testKey } from "../../testing/events.ts";
+import { LOOSE } from "../../testing/home.ts";
+import { TestRelay } from "../../testing/relay.ts";
+
+const SECRET = "hunter2";
+
+/** A git repository with these remotes, in a directory whose name says something private. */
+async function repository(...urls: string[]): Promise<string> {
+  const directory = `${await Deno.makeTempDir()}/private-place`;
+  await Deno.mkdir(`${directory}/src`, { recursive: true });
+  const git = async (...args: string[]) => {
+    const { success } = await new Deno.Command("git", { args: ["-C", directory, ...args] }).output();
+    expect([args, success]).toEqual([args, true]);
+  };
+  await git("init", "-q");
+  for (const [at, url] of urls.entries()) await git("remote", "add", `remote${at}`, url);
+  return directory;
+}
+
+Deno.test("from an unfamiliar checkout to a problem, with nothing said about the checkout", LOOSE, async () => {
+  const [owner, coder, me] = [testKey(), testKey(), testKey()];
+  const top = problemAt(owner.pubkey, "aaaa".padEnd(64, "0"));
+  const rocket = (name: string, repository: string) =>
+    rocketEvent(owner, { name, problem: top, tags: [["repo", `30617:${coder.pubkey}:${repository}`]] });
+  const announce = (name: string) =>
+    coder.sign({ kind: 30617, tags: [["d", name], ["clone", `https://github.com/owner/${name}`]] });
+  await using relay = TestRelay.start({
+    events: [
+      problemEvent(owner, { id: "aaaa".padEnd(64, "0"), title: "Top", status: "children" }),
+      problemEvent(owner, { id: "bbbb".padEnd(64, "0"), title: "Leaf", root: top, parents: [top] }),
+      rocket("One", "code"),
+      rocketEvent(owner, { name: "Two", tags: [["repo", `30617:${coder.pubkey}:shared`]] }),
+      rocketEvent(owner, { name: "Three", tags: [["repo", `30617:${coder.pubkey}:shared`]] }),
+      announce("code"),
+      announce("shared"),
+    ],
+  });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  await cli.run(["problem", "list"]);
+  const one = await repository(
+    `https://me:${SECRET}@github.com/Owner/Code.git?token=${SECRET}#${SECRET}`,
+    `https://me:12/${SECRET}@github.com/owner/other`,
+    `nostr://${npubEncode(me.pubkey)}/unannounced`,
+  );
+  const several = await repository(`https://${SECRET}@github.com/owner/shared`);
+  const none = await repository(`${SECRET}@github.com:someone/private-fork`);
+  const printed: string[] = [];
+  const run = async (cwd: string, ...args: string[]) => {
+    const { code, out, err } = await cli.run(args, { cwd, env: { NOSTROCKET_KEY: nsecEncode(me.secret) } });
+    printed.push(out, err);
+    return { code, out, err };
+  };
+  try {
+    const { here, problems } = JSON.parse((await run(`${one}/src`, "next", "--here", "--json")).out);
+    expect([here.rocket.name, problems[0].title]).toEqual(["One", "Leaf"]);
+    const counts: number[] = [];
+    for (const cwd of [one, several, none]) {
+      const { code, out } = await run(cwd, "discover", "--here", "--json");
+      expect(code).toBe(0);
+      counts.push(JSON.parse(out).total);
+    }
+    expect(counts).toEqual([1, 2, 0]);
+    const ambiguous = await run(several, "next", "--here", "--json");
+    const { error } = JSON.parse(ambiguous.err);
+    expect([ambiguous.code, ambiguous.out, error.code, error.details.length]).toEqual([1, "", "AMBIGUOUS", 2]);
+    const missing = await run(none, "next", "--here", "--json");
+    expect([missing.code, JSON.parse(missing.err).error.code]).toEqual([1, "NOT_FOUND"]);
+    for (const cwd of [one, several, none]) {
+      await run(cwd, "discover", "--here", "--refresh");
+      await run(cwd, "next", "--here");
+    }
+    expect((await run(one, "next", "--here", "--rocket", "One")).code).toBe(2);
+    expect((await run(one, "discover")).code).toBe(2);
+
+    expect(printed.join("\n")).not.toContain(SECRET);
+    expect(await cli.log()).not.toContain(SECRET);
+    const asked = JSON.stringify(relay.requests);
+    for (const part of [SECRET, "github", "private", "unannounced", me.pubkey, "someone"]) {
+      expect([part, asked.includes(part)]).toEqual([part, false]);
+    }
+    expect(relay.published).toEqual([]);
+    // Nothing was written into the checkouts.
+    for (const cwd of [one, several, none]) {
+      expect((await Array.fromAsync(Deno.readDir(cwd), ({ name }) => name)).sort()).toEqual([".git", "src"]);
+    }
+  } finally {
+    for (const cwd of [one, several, none]) await Deno.remove(cwd.replace(/\/[^/]*$/, ""), { recursive: true });
+  }
+});
