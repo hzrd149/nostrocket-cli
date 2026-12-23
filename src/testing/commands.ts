@@ -5,6 +5,19 @@ import { nostrocket } from "../../main.ts";
 // deno-lint-ignore no-explicit-any
 export type AnyCommand = Command<any>;
 
+/** Render the same long help as `--help`; cli.test.ts exercises the piped command itself. */
+export function commandHelp(path: string[]): string {
+  // Cliffy installs the inherited help handler on the root on first use.
+  nostrocket.getHelp();
+  let command: AnyCommand = nostrocket;
+  for (const word of path) {
+    const next = command.getCommand(word);
+    if (!next) throw new Error(`No such command: ${path.join(" ")}`);
+    command = next;
+  }
+  return command.getHelp({ long: true, colors: false });
+}
+
 /** The words of a command line as a shell reads them, as far as quotes and backslashes go. */
 const words = (line: string) =>
   [...line.matchAll(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g)].map(([word]) =>

@@ -128,6 +128,8 @@ export interface SessionOptions {
   signers?: SignerStore;
   /** How long a remote signer in `NOSTROCKET_KEY` may take to answer, in ms. */
   connectTimeout?: number;
+  /** How long a relay has to acknowledge a publish, in ms. */
+  publishTimeout?: number;
   /** Resolves the names of relays that events name. */
   lookup?: Lookup;
   /** Shorter waits and smaller limits for reads. */
@@ -226,6 +228,7 @@ export class Session implements DaemonSession, SessionControl {
   readonly #signers: SignerStore;
   readonly #key?: string;
   readonly #connectTimeout: number;
+  readonly #publishTimeout?: number;
   readonly #stopping = new AbortController();
   readonly #root = new Subscription();
   /** This daemon's key towards a bunker named by `NOSTROCKET_KEY`; see `connectRemote`. */
@@ -244,6 +247,7 @@ export class Session implements DaemonSession, SessionControl {
   constructor(readonly paths: Paths, options: SessionOptions = {}) {
     this.#key = (options.key ?? Deno.env.get(KEY_ENV)) || undefined;
     this.#connectTimeout = options.connectTimeout ?? CONNECT_TIMEOUT;
+    this.#publishTimeout = options.publishTimeout;
     this.#signers = options.signers ?? new SignerStore(paths);
     this.lookup = options.lookup;
     this.defaults = options.defaults;
@@ -418,7 +422,7 @@ export class Session implements DaemonSession, SessionControl {
   async publish(event: NostrEvent, options: PublishOptions = {}): Promise<PublishResult> {
     const { allowed, refused } = await this.filterHints(options.hints ?? []);
     const targets = options.relays?.length ? options.relays : await this.relays();
-    const relays = await publishEvent(this.pool, [...targets, ...allowed], event);
+    const relays = await publishEvent(this.pool, [...targets, ...allowed], event, { timeout: this.#publishTimeout });
     // It is out, so what goes wrong here must not look as if it were not.
     const unsaved = await this.store.add(event).then(() => this.store.unsaved, (error: Error) => error.message);
     return { id: event.id, relays, ...(refused.length ? { refused } : {}), ...(unsaved ? { unsaved } : {}) };

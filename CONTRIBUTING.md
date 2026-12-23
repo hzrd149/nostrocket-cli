@@ -118,7 +118,9 @@ deno task test
 deno test -A src/protocol/    # one directory or file
 ```
 
-The whole suite takes several minutes. Tests live in `__tests__/` beside the code.
+`deno task test` runs up to three CLI, daemon and MCP test files at once, then the remaining tests serially.
+Use `DENO_JOBS=2` on a smaller machine or `DENO_JOBS=1` for a serial run. Passing test options also uses a
+single serial invocation. Tests live in `__tests__/` beside the code.
 
 - Tests never contact public relays. Use `TestRelay` from `src/testing/relay.ts` and keys from `testKey()`.
 - Protocol rules are tested as pure functions, with a fixed clock.

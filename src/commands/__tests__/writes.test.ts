@@ -3,6 +3,7 @@ import { nsecEncode } from "applesauce-core/helpers/pointers";
 import { saveConfig } from "../../config.ts";
 import { ensureDirs, resolvePaths } from "../../paths.ts";
 import { Cli } from "../../testing/cli.ts";
+import { commandHelp } from "../../testing/commands.ts";
 import { problemEvent, testKey } from "../../testing/events.ts";
 import { TestRelay } from "../../testing/relay.ts";
 
@@ -91,8 +92,7 @@ Deno.test("writes from the command line: text from everywhere, exit codes, JSON"
   expect(relay.published.at(-1)!.tags.some((tag) => tag[3] === "editor")).toBe(false);
 });
 
-Deno.test("every write command has a description and an example in its help", async () => {
-  await using cli = await Cli.create();
+Deno.test("every write command has a description and an example in its help", () => {
   const commands = [
     ...["create", "edit", "status", "move", "claim", "solve", "comment", "ack-claim", "accept"].map((it) =>
       `problem ${it}`
@@ -111,11 +111,10 @@ Deno.test("every write command has a description and an example in its help", as
     "auction create",
     "address create",
   ];
-  await Promise.all(commands.map(async (command) => {
-    const { code, out } = await cli.run([...command.split(" "), "--help"]);
-    expect([command, code]).toEqual([command, 0]);
+  for (const command of commands) {
+    const out = commandHelp(command.split(" "));
     expect(out).toContain("Examples:");
     expect(out).toContain(`nostrocket ${command}`);
     expect(out).toContain("--dry-run");
-  }));
+  }
 });

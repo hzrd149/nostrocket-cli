@@ -88,7 +88,8 @@ Deno.test("piped output has no colour codes, with or without NO_COLOR", async ()
   for (const args of [["--version"], ["--help"], ["problem", "list", "--help"], ["bogus"], ["next", "--limit", "x"]]) {
     for (const env of [{ NO_COLOR: "" }, { NO_COLOR: "1" }]) {
       for (const json of [[], ["--json"]]) {
-        const { out, err } = await cli.run([...args, ...json], { env });
+        const { code, out, err } = await cli.run([...args, ...json], { env });
+        if (args.includes("--help") && !json.length) expect([code, err]).toEqual([0, ""]);
         expect([args, `${out}${err}`.includes("\x1b"), `${out}${err}`.length > 0]).toEqual([args, false, true]);
       }
     }

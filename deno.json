@@ -31,7 +31,7 @@
   "tasks": {
     "cli": "deno run -P=nostrocket main.ts",
     "check": "deno check main.ts src/ scripts/ && deno run --allow-read=. scripts/check-imports.ts",
-    "test": "deno test -P=nostrocket src/",
+    "test": "sh scripts/test.sh",
     "compile": "deno compile -P=nostrocket --include skills --output .artifacts/nostrocket main.ts",
     "release:check": "deno task check && deno lint && deno fmt --check && deno task test && deno publish --dry-run"
   },

@@ -1,5 +1,9 @@
 # @hzrd149/nostrocket-cli
 
+## Unreleased
+
+- `deno task test` runs independent integration tests in parallel for faster verification.
+
 ## 0.1.1
 
 - Use `relay.ditto.pub` instead of `bignot.es` as a default relay.

@@ -2,6 +2,7 @@ import { expect } from "@std/expect";
 import { NostrConnectProvider, PrivateKeySigner } from "applesauce-signers";
 import { createPool } from "../../daemon/pool.ts";
 import { Cli } from "../../testing/cli.ts";
+import { commandHelp } from "../../testing/commands.ts";
 import { actionEvent, problemAt, problemEvent, rocketEvent, testKey } from "../../testing/events.ts";
 import { eventually, LOOSE } from "../../testing/home.ts";
 import { TestRelay } from "../../testing/relay.ts";
@@ -245,15 +246,15 @@ Deno.test("watch survives a daemon restart, and its cursor resumes without loss 
   const child = cli.spawn(["watch", "--cursor", "inbox", "--json"]);
   const seen = lines(child);
   child.stderr.cancel().catch(() => {});
+  const file = `${cli.home}/cursors/inbox.json`;
   try {
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await eventually(() => Deno.stat(file).then(() => true, () => false), "the watch cursor");
     relay.add(w.says("1"));
     await eventually(() => seen.length === 1, "the first comment");
     await cli.json(["daemon", "restart"]);
     relay.add(w.says("2"));
     await eventually(() => seen.length === 2, "the second comment", 15_000);
     // Killed between printing an event and saving the cursor, the next run would print it again.
-    const file = `${cli.home}/cursors/inbox.json`;
     await eventually(
       () => seen.every(({ id }) => Deno.readTextFileSync(file).includes(String(id))),
       "the cursor to be saved",
@@ -303,7 +304,6 @@ Deno.test("watch: what a closed pipe did not take is not marked as read", LOOSE,
   const file = `${cli.home}/cursors/pipe.json`;
   const saved = () => Deno.readTextFile(file).catch(() => "");
   await eventually(async () => (await saved()) !== "", "the cursor", 10_000);
-  await pause(1_000);
   const [first, second] = [w.says("taken"), w.says("lost")];
   relay.add(first);
   const reader = child.stdout.getReader();
@@ -334,8 +334,7 @@ Deno.test("status --watch prints again when something changes", LOOSE, async () 
   }
 });
 
-Deno.test("every read command has a description and an example", async () => {
-  await using cli = await Cli.create();
+Deno.test("every read command has a description and an example", () => {
   const groups: Record<string, string[]> = {
     problem: ["list", "show", "tree", "search", "history", "comments"],
     rocket: ["list", "show", "history", "merits"],
@@ -346,10 +345,11 @@ Deno.test("every read command has a description and an example", async () => {
   };
   const commands = [["next"], ["context"], ["claims"], ["watch"], ["status"]];
   for (const [group, names] of Object.entries(groups)) commands.push(...names.map((name) => [group, name]));
-  await Promise.all(commands.map(async (command) => {
-    const { code, out } = await cli.run([...command, "--help"]);
-    expect([command, code, out.includes("Examples:"), out.includes("Description:")]).toEqual([command, 0, true, true]);
-  }));
+  for (const command of commands) {
+    const help = commandHelp(command);
+    expect(help).toContain("Examples:");
+    expect(help).toContain("Description:");
+  }
 });
 
 Deno.test("watch --timeout counts from the last event, and --for-me waits for a connecting signer", LOOSE, async () => {

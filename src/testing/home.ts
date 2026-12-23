@@ -58,6 +58,8 @@ export class TestHome implements AsyncDisposable {
     if (!this.#session) {
       this.#session = new Session(this.paths, {
         key: this.key,
+        // Local relays acknowledge immediately or deliberately never acknowledge.
+        publishTimeout: 1_500,
         lookup: this.lookup,
         profiles: this.profiles,
         defaults: this.defaults,
