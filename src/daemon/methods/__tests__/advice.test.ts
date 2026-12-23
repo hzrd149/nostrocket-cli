@@ -48,10 +48,12 @@ Deno.test("a rocket without a tree has a code of its own, and says how to go on"
   for (const rocket of ["Bare", "Two Words", HOSTILE]) {
     const { result: { coordinate } } = await home.call("rocket.show", { ref: rocket });
     for (const run of reads(rocket)) {
-      const { code, commands } = await failure(run());
+      const { code, commands, hint } = await failure(run());
       expect(code).toBe("ROCKET_HAS_NO_TREE");
-      expect(commands[0]).not.toContain("touch");
-      const [, , , ref, ...rest] = await inShell(commands[0]);
+      expect(commands[0]).toBe("nostrocket next --root <problem>");
+      expect(hint).toContain('beside "rocket" in .nostrocket.json or .nostrocket.local.json');
+      expect(commands[1]).not.toContain("touch");
+      const [, , , ref, ...rest] = await inShell(commands[1]);
       expect(rest).toEqual([]);
       expect((await home.call("rocket.show", { ref })).result.coordinate).toBe(coordinate);
     }

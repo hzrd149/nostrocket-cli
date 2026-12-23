@@ -1,6 +1,7 @@
 /** Turn what a person or agent typed into one problem, rocket, event or key. Never guesses: several matches fail. */
 import { levenshteinDistance } from "@std/text/levenshtein-distance";
 import { decodePointer } from "applesauce-core/helpers/pointers";
+import { LOCAL_PROJECT_FILE, PROJECT_FILE } from "../project.ts";
 import {
   COMMENT_KIND,
   coordinateOwner,
@@ -313,14 +314,16 @@ export class Reader {
       const found = await this.rocket(rocket);
       if (!found.problem) {
         if (!root) {
+          const file = setBy === LOCAL_PROJECT_FILE || setBy === PROJECT_FILE
+            ? setBy
+            : `${PROJECT_FILE} or ${LOCAL_PROJECT_FILE}`;
           throw new CliError(
             "ROCKET_HAS_NO_TREE",
             `The rocket ${found.name} exists, but names no problem, so it has no problem tree`,
-            `Another spelling will not help. \`nostrocket rocket show ${
-              quoted(found.coordinate)
-            }\` shows the rocket, ` +
-              "`nostrocket rocket list --limit 0` shows the others, and `nostrocket next --all-trees` finds work in " +
-              "every tree.",
+            "Choose a problem and run `nostrocket next --root <problem>`. " +
+              `To keep that choice, set "root" to the problem reference beside "rocket" in ${file}. ` +
+              `\`nostrocket rocket show ${quoted(found.coordinate)}\` shows the rocket; ` +
+              "`nostrocket next --all-trees` finds work in every tree.",
           );
         }
         scope = { rocket: found };

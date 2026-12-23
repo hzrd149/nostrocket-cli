@@ -223,6 +223,14 @@ Deno.test(".nostrocket.json gives defaults that options replace, and cannot name
     expect(JSON.parse(out).total).toBe(2);
     expect(JSON.parse(err).warning).toContain('ignored "relays"');
     expect((await cli.run(["config", "get"])).out).not.toContain("evil");
+    for (const file of [".nostrocket.json", ".nostrocket.local.json"]) {
+      await Deno.writeTextFile(`${cwd}/${file}`, '{"rocket":"Bare"}');
+      const { err } = await cli.run(["next", "--json"], { cwd });
+      expect(JSON.parse(err).error.hint).toContain(`beside "rocket" in ${file}.`);
+      await Deno.writeTextFile(`${cwd}/${file}`, '{"rocket":"Bare","root":"aaaa"}');
+      const next = await cli.json(["next"], { cwd });
+      expect([next.total, next.problems[0].id]).toEqual([1, id("bbbb")]);
+    }
   } finally {
     await Deno.remove(cwd, { recursive: true });
   }
