@@ -1,5 +1,5 @@
 {
-  "name": "@nostrocket/cli",
+  "name": "@hzrd149/nostrocket-cli",
   "version": "0.1.0",
   "license": "MIT",
   "description": "A `nostrocket` command line and background daemon for the Nostrocket problem tracker, merits and rockets.",

@@ -35,7 +35,7 @@ curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/ins
 ```sh
 deno install --global --name nostrocket \
   --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run \
-  jsr:@nostrocket/cli
+  jsr:@hzrd149/nostrocket-cli
 ```
 
 The daemon needs these permissions for its cache and settings, the relays, and the programs that start it and reach the

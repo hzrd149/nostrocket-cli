@@ -1,4 +1,4 @@
-# @nostrocket/cli
+# @hzrd149/nostrocket-cli
 
 ## 0.1.0
 

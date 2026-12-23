@@ -33,7 +33,7 @@ async function git(dir: string, ...args: string[]): Promise<string> {
 Deno.test("sourceRoot is the checkout for a file module, nothing for a remote one", () => {
   const root = fromFileUrl(new URL("../../deno.json", import.meta.url));
   expect(sourceRoot(new URL("../source.ts", import.meta.url).href)).toBe(join(root, ".."));
-  expect(sourceRoot("https://jsr.io/@nostrocket/cli/0.1.0/src/source.ts")).toBeUndefined();
+  expect(sourceRoot("https://jsr.io/@hzrd149/nostrocket-cli/0.1.0/src/source.ts")).toBeUndefined();
 });
 
 Deno.test("gitHead reads loose, packed, detached and linked-worktree heads without running git", async () => {

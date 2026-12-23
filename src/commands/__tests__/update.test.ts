@@ -125,7 +125,7 @@ Deno.test("update --check only reports, for every kind of installation", async (
   for (
     const [kind, hint] of [
       ["binary", "nostrocket update"],
-      ["deno", "jsr:@nostrocket/cli"],
+      ["deno", "jsr:@hzrd149/nostrocket-cli"],
       ["nix", "nix profile upgrade"],
       ["source", "git pull"],
     ] as const
@@ -167,7 +167,7 @@ Deno.test("only a compiled executable outside the Nix store replaces itself", as
   expect(installation("/nix/store/x-nostrocket/bin/nostrocket", true)).toBe("nix");
   expect(installation("/nix/store/x-deno/bin/deno", false, "file:///nix/store/x-nostrocket/src/x.ts")).toBe("nix");
   expect(installation("/usr/bin/deno", false, "file:///home/me/nosrocket-cli/src/x.ts")).toBe("source");
-  expect(installation("/usr/bin/deno", false, "https://jsr.io/@nostrocket/cli/0.1.0/src/x.ts")).toBe("deno");
+  expect(installation("/usr/bin/deno", false, "https://jsr.io/@hzrd149/nostrocket-cli/0.1.0/src/x.ts")).toBe("deno");
 
   for (const [kind, hint] of [["deno", "deno install"], ["nix", "nix"], ["source", "git pull"]] as const) {
     await using fixture = await Fixture.create();

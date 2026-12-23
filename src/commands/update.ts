@@ -31,7 +31,7 @@ const RESTART = "Then run `nostrocket daemon restart`.";
 const UPGRADE: Record<Installation, string> = {
   binary: "Run `nostrocket update` to install it.",
   deno: "Run `deno install --global --force --name nostrocket --allow-read --allow-write --allow-env --allow-net " +
-    `--allow-sys --allow-run jsr:@nostrocket/cli\`. ${RESTART}`,
+    `--allow-sys --allow-run jsr:@hzrd149/nostrocket-cli\`. ${RESTART}`,
   nix: `Update the flake that provides it, with \`nix flake update\` or \`nix profile upgrade\`. ${RESTART}`,
   source: `Run \`git pull\` in the checkout. ${RESTART}`,
 };

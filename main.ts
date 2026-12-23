@@ -5,7 +5,7 @@
  *
  * @example
  * ```sh
- * deno run -A jsr:@nostrocket/cli status --json
+ * deno run -A jsr:@hzrd149/nostrocket-cli status --json
  * ```
  *
  * @module
