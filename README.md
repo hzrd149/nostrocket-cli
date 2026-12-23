@@ -138,7 +138,8 @@ nostrocket signer connect    # another remote signer: asks for its bunker:// add
 nostrocket signer set-key    # a key stored on this computer. --generate makes a new one
 ```
 
-`nostrocket signer status` shows who you are. Remote signers and the OS keychain have not been tested with real ones yet.
+`nostrocket signer status` shows who you are. A real remote signer has been used through its `bunker://` address.
+The QR code login and the OS keychain have not been tested with real ones yet.
 
 - **Where it is kept:** in the OS keychain if there is one and you use the default data directory. Otherwise in
   `signer.json`, which only your user can read but which is not encrypted.

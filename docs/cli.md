@@ -527,4 +527,5 @@ socket, lock and pid. With the daemon stopped you can delete `events.db*`; it is
 - **Relays can leave things out.** A relay that silently shortens its answers can hide votes or rocket states, and any
   relay can withhold events. Use several relays that you trust.
 - **Claim dates are not proof.** The author of a claim sets its date, so it can be backdated to look earlier.
-- **Not tested yet:** macOS and ARM builds, real remote signers (bunkers), and the OS keychain.
+- **Not fully tested yet:** the QR code login with a real signer app, and the OS keychain. On macOS and ARM only a smoke
+  test and one tracker workflow run.
