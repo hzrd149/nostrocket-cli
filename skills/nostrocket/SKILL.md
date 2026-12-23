@@ -44,7 +44,7 @@ nostrocket context 3f2a91c0 --here --json
 approve who does them, and has the command that lists them.
 
 `--root 9c41d2ab` (a part of the project), `--search "relay timeout"`, `--has-repo` and `--updated-since 30d` narrow the
-list; `filteredOut` counts the rest.
+list; `filteredOut` counts the rest, if any. `--limit 0` shows all when the list is `truncated`.
 `--explain` adds why each ranks where it does.
 
 **Check the match first.** `here` says which project matched and why. A match by git remote never proves that it is
@@ -75,12 +75,16 @@ meant; offer to put the coordinate there.
 | `stale` | Check that the problem still exists |
 | `no-signer`, `cannot-claim` | You cannot claim it: see Signing, or pick another |
 
-Others, such as `genesis-not-held`: events are missing or odd, so rely less on dates and authors.
+Others, such as `genesis-not-held` (in `context` they are `problem.warnings`): rely less on dates and authors.
 
 **2. `context`** has the whole text, or in `descriptionRest` the command for it. `startable` says whether you can begin
 or go on, `you` what you may do and why not. `rocket` governs the tree; `selected` is from `--here`, `--rocket` or the
 project file, or `unselected` says why not; `related` are others. `repositories` says where the code is, and in `from`
-who says so. Solutions and comments are the latest only, cut: `problem show --full` and `problem comments` have all.
+who says so. Solutions and comments are the latest only, cut: `problem show --full` and `problem comments --full` have
+all.
+
+Then compare it with the code: part of it may be done or outdated by now, and a neighbour in the list may describe the
+same work. Tell the user what you found before you claim it.
 
 ## Statuses
 

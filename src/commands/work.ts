@@ -244,7 +244,7 @@ function renderContext(context: ProblemContext): void {
 export const contextCommand = readCommand(
   "Everything needed to start on a problem, in one answer: its text, what is above and below it, the rocket, code, " +
     "claim, the latest solutions and comments, and what you may do. `problem show --full` has every solution, " +
-    "`problem comments` every comment.",
+    "`problem comments --full` every comment.",
 )
   .arguments("<problem:string>")
   .option("--full", "Do not cut long text.")
