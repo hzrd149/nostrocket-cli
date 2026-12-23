@@ -40,7 +40,7 @@ export interface ProfileTimings {
   patience: number;
   /** How long a profile is shown before it is asked for again, in the background. */
   stale: number;
-  /** How long nobody asks again for a profile that no relay had. */
+  /** How long nobody asks again for a profile that no relay had. Then it is asked for in the background. */
   missing: number;
 }
 
@@ -77,6 +77,8 @@ interface Ask {
 /** One key's latest load. Whoever subscribes late gets what it found. */
 interface Load {
   at: number;
+  /** The one before found nothing, or something that is held: no reason to wait for this one. */
+  repeated: boolean;
   profile$: Observable<NostrEvent>;
 }
 
@@ -137,7 +139,7 @@ export class Profiles {
 
   #next({ byKey }: Loads, asks: readonly Ask[]): Loads {
     const due = asks.filter(({ key, at, maxAge }) => at - (byKey.get(key)?.at ?? -Infinity) >= maxAge)
-      .map(({ key, at }): [string, Load] => [key, { at, profile$: this.#load(key) }]);
+      .map(({ key, at }): [string, Load] => [key, { at, repeated: byKey.has(key), profile$: this.#load(key) }]);
     const now = asks[0]?.at ?? 0;
     const recent = [...byKey].filter(([, { at }]) => now - at < this.#timings.stale);
     return { byKey: new Map([...recent, ...due]), begun: due.map(([, load]) => load) };
@@ -206,7 +208,8 @@ export class Profiles {
     const at = asyncScheduler.now();
     this.#asks$.next(keys.map((key) => ({ key, at, maxAge: again ? 0 : held.has(key) ? stale : missing })));
     const { byKey } = await firstValueFrom(this.#loads$, { defaultValue: { byKey: new Map<string, Load>() } });
-    const awaited = keys.filter((key) => again || !held.has(key)).flatMap((key) => byKey.get(key) ?? []);
+    const awaited = keys.filter((key) => again || !held.has(key)).flatMap((key) => byKey.get(key) ?? [])
+      .filter(({ repeated }) => again || !repeated);
     const settled = awaited.map(({ at: began, profile$ }) =>
       profile$.pipe(takeUntil(merge(
         profile$.pipe(take(1), delay(grace)),

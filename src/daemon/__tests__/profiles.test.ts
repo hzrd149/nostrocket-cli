@@ -64,12 +64,18 @@ Deno.test("nobody is asked about twice, unless told to; `never` asks no relay", 
 Deno.test("old profiles and misses are asked for again after their time", LOOSE, async () => {
   const [ann, bob] = [testKey(), testKey()];
   await using relay = TestRelay.start({ events: [profileEvent(ann, { name: "Ann" }, NOW - 50)] });
-  await using home = await TestHome.create([relay], { profiles: { stale: 300, missing: 300 } });
+  await using home = await TestHome.create([relay], { profiles: { stale: 1_000, missing: 300 } });
   expect((await names(home, [ann, bob])).list).toEqual(["Ann", undefined]);
   relay.add(profileEvent(ann, { name: "Anna" }));
   relay.add(profileEvent(bob, { name: "Bob" }));
   await new Promise((resolve) => setTimeout(resolve, 350));
-  expect((await names(home, [ann, bob])).list[1]).toBe("Bob");
+  // Bob is known to have had none, so the search for a new one holds up nobody.
+  relay.delay = 200;
+  const { list, ms } = await names(home, [ann, bob]);
+  expect([list, ms < 150]).toEqual([["Ann", undefined], true]);
+  await eventually(async () => (await names(home, [bob], "never")).list[0] === "Bob", "the new profile");
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  expect((await names(home, [ann])).list).toEqual(["Ann"]);
   await eventually(async () => (await names(home, [ann], "never")).list[0] === "Anna", "the newer name");
 });
 
