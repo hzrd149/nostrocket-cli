@@ -3,6 +3,8 @@
 A command line for the Nostrocket problem tracker, merits and rockets, which live on Nostr relays instead of on a server.
 Developers use it in a terminal. AI agents use it through `--json`, an MCP server or a bundled skill.
 
+![Terminal: nostrocket next lists open problems in the Routstr project, and nostrocket context shows one of them](https://raw.githubusercontent.com/hzrd149/nostrocket-cli/master/docs/images/preview.png)
+
 - A **problem** is something worth solving. Problems form trees: big ones are split into smaller ones below them.
 - A **rocket** is a project. It has a mission, a problem tree, a creator, and a ledger of **merits**, its shares.
 
