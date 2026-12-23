@@ -67,7 +67,7 @@ export async function update(options: UpdateOptions = {}): Promise<UpdateReport>
   const path = await Deno.realPath(options.executable ?? Deno.execPath());
   const installed = options.installation ?? installation(path);
   if (!check && installed !== "binary") {
-    const from = { deno: "with `deno install`", nix: "with Nix", source: "from a checkout" }[installed];
+    const from = { deno: "from `deno install`", nix: "from the Nix store", source: "from a checkout" }[installed];
     throw new CliError("REFUSED", `This nostrocket runs ${from}, so it cannot replace itself`, UPGRADE[installed]);
   }
   const release = await latestRelease(options.releases, options.silence);
