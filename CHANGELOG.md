@@ -12,4 +12,5 @@ First release of `nostrocket`, a command line for the Nostrocket problem tracker
 - Sign with a remote signer, a stored key or a key from the environment, with a separate profile for each identity.
 - Use it from AI agents through `--json`, the MCP server `nostrocket mcp` or the skill that `nostrocket skill install` adds.
 - Set a project's default rocket, root problem and profile in `.nostrocket.json`.
+- Shows dates in your system's format and time zone, with how long ago or how soon they are.
 - Runs on Linux and macOS, on x64 and arm64; so far only tested on Linux x64.

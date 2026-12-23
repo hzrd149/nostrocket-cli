@@ -7,7 +7,7 @@ import type { DaemonStatus } from "../rpc/types.ts";
 export function renderStatus(status: DaemonStatus): void {
   const { signer } = status;
   fields([
-    ["daemon", `running (pid ${status.pid}, v${status.version}, since ${time(status.startedAt)})`],
+    ["daemon", `running (pid ${status.pid}, v${status.version}), since ${time(status.startedAt)}`],
     ["data dir", status.dataDir],
     [
       "signer",

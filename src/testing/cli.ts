@@ -17,7 +17,15 @@ export class Cli implements AsyncDisposable {
     return new Deno.Command(Deno.execPath(), {
       args: ["run", "-A", "--config", CONFIG, MAIN, ...args],
       cwd,
-      env: { NOSTROCKET_HOME: this.home, NOSTROCKET_KEY: "", NOSTROCKET_KEYCHAIN: "", NO_COLOR: "1", ...env },
+      env: {
+        NOSTROCKET_HOME: this.home,
+        NOSTROCKET_KEY: "",
+        NOSTROCKET_KEYCHAIN: "",
+        NO_COLOR: "1",
+        LC_ALL: "en_US.UTF-8",
+        TZ: "UTC",
+        ...env,
+      },
       stdin: "piped",
       stdout: "piped",
       stderr: "piped",

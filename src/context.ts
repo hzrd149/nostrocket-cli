@@ -1,3 +1,4 @@
+import { localDates } from "./dates.ts";
 import { toJson } from "./output.ts";
 import { type Paths, profileDataDir, type ProjectUse, resolvePaths } from "./paths.ts";
 import type { RpcClient } from "./rpc/client.ts";
@@ -72,7 +73,8 @@ export async function withDaemon<T>(options: unknown, fn: (rpc: RpcClient) => Pr
   const g = globals(options);
   const rpc = await connectDaemon(pathsFor(options), { autostart: g.autostart });
   rpc.onProgress = (message) => console.error(g.json ? toJson({ progress: message }) : `… ${cleanLine(message)}`);
-  rpc.onWarning = (message) => console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(message)}`);
+  rpc.onWarning = (message) =>
+    console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(localDates(message))}`);
   const stale = await staleWarning(rpc);
   if (stale) rpc.onWarning(stale);
   try {

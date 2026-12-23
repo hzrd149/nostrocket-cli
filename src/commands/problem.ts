@@ -1,5 +1,6 @@
 import { Command } from "@cliffy/command";
 import { withDaemon } from "../context.ts";
+import { localDates } from "../dates.ts";
 import { fields, output, short, shortNpub, table, time } from "../output.ts";
 import type { ProblemDetail, ProblemList, ProblemRow, ProblemShow, ProblemTree } from "../rpc/types.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
@@ -30,13 +31,13 @@ import {
 const STATUSES = among([...PROBLEM_STATUSES, "unresolved"]);
 const REF = "Problem: coordinate, naddr, unique ID prefix (4+ characters) or exact title.";
 
-const waiting = ({ total, items: [first] }: NonNullable<ProblemRow["pendingClaims"]>): string =>
-  `${shortNpub(first.by)} since ${time(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
+const waiting = ({ total, items: [first] }: NonNullable<ProblemRow["pendingClaims"]>, date = time): string =>
+  `${shortNpub(first.by)} since ${date(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
 
 const note = (row: ProblemRow): string =>
   [
-    ...row.blocked ?? [],
-    ...(row.pendingClaims ? [`claim to acknowledge: ${waiting(row.pendingClaims)}`] : []),
+    ...(row.blocked ?? []).map((reason) => localDates(reason, "short")),
+    ...(row.pendingClaims ? [`claim to acknowledge: ${waiting(row.pendingClaims, day)}`] : []),
     ...(row.solutions ? [`${row.solutions} ${row.solutions === 1 ? "solution" : "solutions"}`] : []),
   ].join("; ");
 
@@ -80,14 +81,14 @@ export function renderDetail(problem: Omit<ProblemDetail, "rocket" | "repositori
   line(`${problem.title}${marks(problem)}`);
   fields([
     ["status", problem.unresolved ? `UNRESOLVED: ${problem.unresolved}` : problem.status],
-    ["blocked", problem.blocked?.join("; ")],
+    ["blocked", problem.blocked && localDates(problem.blocked.join("; "))],
     ["coordinate", problem.coordinate],
     ["rocket", problem.rocket],
     ["owner", problem.owner],
     ["maintainers", problem.maintainers],
     ["editors", problem.editors],
     ["created", problem.createdAt && time(problem.createdAt)],
-    ["updated", problem.updatedAt && `${time(problem.updatedAt)} (${problem.revisions} revisions)`],
+    ["updated", problem.updatedAt && `${time(problem.updatedAt)}, ${problem.revisions} revisions`],
     ["repositories", problem.repositories?.map((repository) => repository.coordinate)],
     [
       "claimed by",
@@ -245,7 +246,7 @@ const history = readCommand("List every revision of a problem, newest first, and
             ["revision", "at", "by", "status", "changed", ""],
             result.revisions.map((revision) => [
               short(revision.id, 8),
-              time(revision.at),
+              day(revision.at),
               shortNpub(revision.by),
               revision.status,
               revision.changed?.join(", "),

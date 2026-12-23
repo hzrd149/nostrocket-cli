@@ -1,5 +1,6 @@
 import { withDaemon } from "../context.ts";
-import { fields, output, short, table, time } from "../output.ts";
+import { localDates } from "../dates.ts";
+import { fields, output, short, table } from "../output.ts";
 import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, WorkContext, WorkRow } from "../rpc/types.ts";
 import { parseSince } from "../watch-cursor.ts";
 import { renderDetail } from "./problem.ts";
@@ -8,6 +9,7 @@ import {
   checkoutHere,
   comment,
   COORDINATES_HELP,
+  day,
   footer,
   LIMIT_HELP,
   line,
@@ -35,7 +37,7 @@ function renderClaims(claims: MyClaim[]): void {
     claims.map((claim) => [
       nameOf(claim.problem),
       claim.winner ? `${claim.state} (held by ${claim.winner.by.slice(0, 12)}…)` : claim.state,
-      time(claim.expiresAt),
+      day(claim.expiresAt),
       claim.problem.title,
     ]),
   );
@@ -92,7 +94,7 @@ function renderWork(row: WorkRow, context: WorkContext | undefined): void {
     say("you are", row.you?.roles?.join(", "));
     say("you may also", row.you?.allowed?.join(", "));
   }
-  for (const { note } of row.notes ?? []) say("note", note);
+  for (const { note } of row.notes ?? []) say("note", localDates(note));
 }
 
 function renderNext(list: NextList): void {
@@ -114,7 +116,7 @@ function renderNext(list: NextList): void {
     if (selected?.note) line(`careful: ${selected.note}`);
     line(`you may: ${you.allowed.join(", ") || "only read"}${you.roles ? ` (${you.roles.join(", ")})` : ""}`);
   }
-  for (const { note } of list.notes ?? []) line(`all: ${note}`);
+  for (const { note } of list.notes ?? []) line(`all: ${localDates(note)}`);
   if (context || list.problems.some(({ rank }) => rank)) {
     for (const row of list.problems) {
       console.log("");
@@ -192,7 +194,7 @@ function renderContext(context: ProblemContext): void {
     renderMatch(context.here);
     console.log("");
   }
-  for (const { note } of context.notes ?? []) line(`note: ${note}`);
+  for (const { note } of context.notes ?? []) line(`note: ${localDates(note)}`);
   fields([
     ["can start", context.startable ? "yes" : "no"],
     ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
@@ -211,7 +213,10 @@ function renderContext(context: ProblemContext): void {
       `${coordinate} (from ${from.map(sourceText).join(", ")})`,
     ]),
     ["you", you.key ? `${you.key}${you.roles.length ? ` (${you.roles.join(", ")})` : ""}` : "no signer; read only"],
-    ["you may", you.allowed.map((action) => you.notes?.[action] ? `${action} (${you.notes[action]})` : action)],
+    [
+      "you may",
+      you.allowed.map((action) => you.notes?.[action] ? localDates(`${action} (${you.notes[action]})`) : action),
+    ],
     ["may set status", you.statuses],
   ]);
   for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${reason}`);

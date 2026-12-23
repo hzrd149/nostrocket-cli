@@ -11,15 +11,13 @@ import {
   saveCursor,
   summarizeCursor,
 } from "../watch-cursor.ts";
-import { readable } from "./shared.ts";
-
-const iso = (at: number | undefined) => at === undefined ? "" : new Date(at * 1000).toISOString().slice(0, 19) + "Z";
+import { day, readable } from "./shared.ts";
 
 function render(cursors: CursorSummary[]): void {
   if (cursors.length === 0) return console.log("(no cursors)");
   table(
     ["name", "resumes at", "newest event", "skipping"],
-    cursors.map((c) => [c.name, iso(c.resumesAt), iso(c.newest), c.delivered]),
+    cursors.map((c) => [c.name, day(c.resumesAt), day(c.newest), c.delivered]),
   );
 }
 

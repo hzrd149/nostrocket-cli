@@ -2,6 +2,7 @@
 import { Command, ValidationError } from "@cliffy/command";
 import { basename } from "@std/path";
 import { loadProject, project } from "../context.ts";
+import { formatDate } from "../dates.ts";
 import { short, shortNpub, time } from "../output.ts";
 import { cleanLine, cleanText } from "../redact.ts";
 import { toCliError } from "../rpc/errors.ts";
@@ -95,7 +96,8 @@ export function footer(shown: number, { total, truncated }: Listing, noun = "sho
   if (truncated) console.log(`${shown} of ${total} ${noun}; use --limit 0 for all`);
 }
 
-export const day = (seconds: number | undefined): string => time(seconds).slice(0, 10);
+/** A date for tables. */
+export const day = (seconds: number | undefined): string => formatDate(seconds, "short");
 export const line = (text: string): void => console.log(cleanLine(text));
 
 /** Marks that must not be missed next to a title. */

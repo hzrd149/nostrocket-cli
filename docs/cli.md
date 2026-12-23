@@ -227,7 +227,7 @@ published:   bdfdb33aecd3…
 problem:     31971:968020fe…:1821b3dff41a…
 status:      open
 claim:       active
-expires:     2026-12-24 03:07:05Z
+expires:     12/24/2026, 3:07 AM (in 23 hours)
 accepted by: ws://127.0.0.1:38623/
 next:        nostrocket problem solve 1821b3dff41a… --proof URL
 ```
@@ -267,8 +267,8 @@ nostrocket problem maintainers add 1821b3df npub1…         # for this problem 
 ```
 
 ```text
-id        status  updated     rocket  title                        note
-1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by npub14kyc42w… (until …); 1 solution
+id        status  updated                   rocket  title                        note
+1821b3df  open    12/23/2026 (2 hours ago)  Relays  The relay list is hardcoded  claimed by npub14kyc42w… (until …); 1 solution
 ```
 
 Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever

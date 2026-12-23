@@ -1,6 +1,7 @@
 /** Options and rendering the write commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
 import { globals, withDaemon } from "../context.ts";
+import { localDates } from "../dates.ts";
 import { fields, output, short, time } from "../output.ts";
 import { affectedChange } from "../rpc/affected.ts";
 import type { RpcClient } from "../rpc/client.ts";
@@ -83,7 +84,7 @@ function renderDryRun(result: DryRunResult): void {
     ["problem status", result.problemStatus],
     ["given to", result.recordsClaim && `${result.recordsClaim.by} by claim ${result.recordsClaim.id}`],
     ["ends claim of", result.endsClaim?.by],
-    ["note", result.note],
+    ["note", result.note && localDates(result.note)],
     ["affected", affectedLines(result)],
     ["already done", result.existing && `event ${result.existing}; a real run publishes nothing`],
     ["needs", result.needsConfirm && "--yes"],
@@ -111,7 +112,7 @@ export function renderWrite(result: WriteOutcome): void {
     ["held by", result.holder],
     ["ahead of you", result.ahead],
     ["expires", result.expiresAt && time(result.expiresAt)],
-    ["note", result.note],
+    ["note", result.note && localDates(result.note)],
     ["accepted by", result.unchanged ? undefined : result.relays.accepted],
     ["failed", result.relays.failed.length ? result.relays.failed.map(failedLine) : undefined],
     ["next", result.next],

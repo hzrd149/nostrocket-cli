@@ -27,6 +27,7 @@ import {
   withLatestFrom,
 } from "rxjs";
 import { globals, pathsFor } from "../context.ts";
+import { formatDate } from "../dates.ts";
 import { EXIT, short, shortNpub, toJson } from "../output.ts";
 import { cleanLine } from "../redact.ts";
 import { unixNow } from "../reactive.ts";
@@ -39,7 +40,8 @@ import { rocketName } from "./shared.ts";
 
 type Happening = Exclude<WatchEvent, { type: "ready" }>;
 
-const clock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(5, 19).replace("T", " ");
+/** Says how long ago only for what is not happening now. */
+const clock = (seconds: number) => formatDate(seconds, "exact");
 
 function describe(event: Happening): string {
   switch (event.type) {
