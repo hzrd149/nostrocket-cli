@@ -175,7 +175,7 @@ needs when it runs must be added in `flake.nix`, and to `publish.include` in `de
 
 The binaries are made by
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs when a version tag reaches
-[GitHub](https://github.com/hzrd149/nosrocket-cli). `origin` may be a `nostr://` remote, so check where you push.
+[GitHub](https://github.com/hzrd149/nostrocket-cli). `origin` may be a `nostr://` remote, so check where you push.
 
 1. Set `version` in `deno.json`. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>`; it becomes the release
    notes.

@@ -20,11 +20,11 @@ A background daemon keeps the relay connections, an event cache and your signer.
 
 Linux and macOS, x64 and arm64. All tests run on Linux x64; elsewhere only a few of them do.
 
-**As an executable** that does not need Deno, from [GitHub](https://github.com/hzrd149/nosrocket-cli/releases). This puts it in `~/.local/bin`
+**As an executable** that does not need Deno, from [GitHub](https://github.com/hzrd149/nostrocket-cli/releases). This puts it in `~/.local/bin`
 after comparing its checksum:
 
 ```sh
-curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/hzrd149/nostrocket-cli/releases/latest/download/install.sh | sh
 ```
 
 `nostrocket update` installs later releases over an executable, also one you compiled; `--check` only looks. Run
@@ -126,7 +126,7 @@ nostrocket watch --for-me                        # what concerns you, as it happ
 - The proof is an https link to finished work. The problem stays open until a maintainer accepts the solution.
 
 Reviewing work as a maintainer and requesting, voting on and issuing merits are in the
-[user guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#maintain-problems).
+[user guide](https://github.com/hzrd149/nostrocket-cli/blob/master/docs/cli.md#maintain-problems).
 
 ## Set up a signer
 
@@ -156,7 +156,7 @@ only; [install the `nostrocket` CLI](#install) separately and make sure it is on
 From the project where you use your agent, install the skill from GitHub:
 
 ```sh
-pnpx skills add hzrd149/nosrocket-cli --skill nostrocket
+pnpx skills add hzrd149/nostrocket-cli --skill nostrocket
 ```
 
 Add `-g` to make the skill available across projects. To use the skill bundled with your installed CLI version instead:
@@ -233,7 +233,7 @@ Act on `code`, not on the message. These need the most care:
 | `AMBIGUOUS` | Several things match. `details` lists them; use a longer ID, or for `--here` the `next` command of the right one |
 | `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem. Pick another rocket |
 
-The [user guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#scripts) has all codes, and what `details.outcome` says about a failed publish.
+The [user guide](https://github.com/hzrd149/nostrocket-cli/blob/master/docs/cli.md#scripts) has all codes, and what `details.outcome` says about a failed publish.
 
 ## Project settings
 
@@ -261,12 +261,12 @@ Relays are your own setting: see `nostrocket config get` and `nostrocket config 
 - **Ledger changes need every configured relay to answer.** One dead relay blocks them until you remove it.
 - **New rockets have no votepower**, so nobody can approve merits there by vote. Only the creator can issue them.
 
-[More limits](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#limits-to-know-about) are in the user guide.
+[More limits](https://github.com/hzrd149/nostrocket-cli/blob/master/docs/cli.md#limits-to-know-about) are in the user guide.
 
 ## More
 
-- [User guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md): all of the above in depth
-- [Contributing](https://github.com/hzrd149/nosrocket-cli/blob/master/CONTRIBUTING.md): work on the code
-- [Changelog](https://github.com/hzrd149/nosrocket-cli/blob/master/CHANGELOG.md)
+- [User guide](https://github.com/hzrd149/nostrocket-cli/blob/master/docs/cli.md): all of the above in depth
+- [Contributing](https://github.com/hzrd149/nostrocket-cli/blob/master/CONTRIBUTING.md): work on the code
+- [Changelog](https://github.com/hzrd149/nostrocket-cli/blob/master/CHANGELOG.md)
 
 MIT licensed.

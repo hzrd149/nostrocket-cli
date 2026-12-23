@@ -38,7 +38,7 @@ esac
     env: {
       PATH: `${dir}/tools:${Deno.env.get("PATH")}`,
       FILES: dir,
-      LATEST: "https://github.com/hzrd149/nosrocket-cli/releases/tag/v0.2.0",
+      LATEST: "https://github.com/hzrd149/nostrocket-cli/releases/tag/v0.2.0",
       NOSTROCKET_VERSION: "",
       NOSTROCKET_INSTALL_DIR: `${dir}/bin`,
       ...env,
@@ -69,7 +69,7 @@ Deno.test("install.sh installs what matches its checksum and otherwise changes n
 
     await Deno.writeTextFile(`${dir}/${CHECKSUMS}`, `${digest}  nostrocket-other\n`);
     expect((await install(dir)).err).toContain("no checksum");
-    const none = await install(dir, { LATEST: "https://github.com/hzrd149/nosrocket-cli/releases" });
+    const none = await install(dir, { LATEST: "https://github.com/hzrd149/nostrocket-cli/releases" });
     expect(none.success).toBe(false);
     expect(none.err).toContain("no release yet");
     expect(await installed()).toEqual(["the old executable", 1]);

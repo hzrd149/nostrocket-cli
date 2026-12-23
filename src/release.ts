@@ -20,8 +20,8 @@ export interface Releases {
  * one would choose the program that runs next. The git remote is a `nostr://` URL and says nothing about it either.
  */
 export const GITHUB: Releases = {
-  latest: "https://api.github.com/repos/hzrd149/nosrocket-cli/releases/latest",
-  download: "https://github.com/hzrd149/nosrocket-cli/releases/download",
+  latest: "https://api.github.com/repos/hzrd149/nostrocket-cli/releases/latest",
+  download: "https://github.com/hzrd149/nostrocket-cli/releases/download",
 };
 
 /** The systems a release has an executable for. */

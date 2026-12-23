@@ -11,7 +11,7 @@ fail() {
 
 # A function, so that a script that arrives only in part does nothing.
 main() {
-  repo=https://github.com/hzrd149/nosrocket-cli
+  repo=https://github.com/hzrd149/nostrocket-cli
   case "$(uname -s)" in
     Linux) os=linux ;;
     Darwin) os=darwin ;;

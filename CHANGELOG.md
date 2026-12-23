@@ -1,6 +1,6 @@
 # @hzrd149/nostrocket-cli
 
-## Unreleased
+## 0.1.1
 
 - Use `relay.ditto.pub` instead of `bignot.es` as a default relay.
 - Run or build the CLI from a checkout with the `nostrocket` Deno permission set.

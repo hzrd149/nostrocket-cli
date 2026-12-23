@@ -11,10 +11,10 @@ Everything you publish is public, signed with your key, and cannot be reliably t
 
 ## Install
 
-This puts the executable of the latest [GitHub release](https://github.com/hzrd149/nosrocket-cli/releases) in `~/.local/bin`:
+This puts the executable of the latest [GitHub release](https://github.com/hzrd149/nostrocket-cli/releases) in `~/.local/bin`:
 
 ```sh
-curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/hzrd149/nostrocket-cli/releases/latest/download/install.sh | sh
 nostrocket status
 ```
 
@@ -31,7 +31,7 @@ To try it without compiling, run `deno task cli` followed by the command, for ex
 ### Upgrade
 
 `nostrocket update` replaces an executable by the one of the latest
-[GitHub release](https://github.com/hzrd149/nosrocket-cli/releases).
+[GitHub release](https://github.com/hzrd149/nostrocket-cli/releases).
 
 ```sh
 nostrocket update --check     # only say whether there is a newer version
