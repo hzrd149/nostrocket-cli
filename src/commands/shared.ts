@@ -5,7 +5,7 @@ import { loadProject, project } from "../context.ts";
 import { formatDate } from "../dates.ts";
 import { short, shortNpub, time } from "../output.ts";
 import { cleanLine, cleanText } from "../redact.ts";
-import { toCliError } from "../rpc/errors.ts";
+import { CliError, toCliError } from "../rpc/errors.ts";
 import type {
   Checkout,
   CommentDto,
@@ -53,6 +53,17 @@ export const checkoutHere = async (options: unknown): Promise<Checkout> =>
 
 /** `--rocket`, else the project file's. */
 export const rocketParam = (options: { rocket?: string }) => options.rocket ?? project(options).rocket;
+
+/** Only use the checkout's root for a write when the caller explicitly selects it. */
+export function createParents(options: unknown, useProjectRoot?: boolean, parents?: string[], newTree?: boolean) {
+  if (!useProjectRoot) return parents;
+  if (parents !== undefined || newTree) {
+    throw new CliError("BAD_REQUEST", "Choose only one: the project root, explicit parents, or a new tree");
+  }
+  const root = project(options).root;
+  if (!root) throw new CliError("BAD_REQUEST", "No root is configured for this checkout");
+  return [root];
+}
 
 /** For options that count something: a negative number is a mistake in the command line. */
 export const whole = {

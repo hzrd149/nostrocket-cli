@@ -230,6 +230,37 @@ Deno.test("a project file's rocket is the default, and `everywhere` ignores it",
   expect((await selected({ problem: "bbbb2", rocket: "Rocket" })).setBy).toBeUndefined();
 });
 
+Deno.test("CLI and MCP create under the checkout root only when explicitly selected", LOOSE, async () => {
+  await using world = await setUp();
+  const options = { cwd: world.project, env: world.env };
+  const args = ["problem", "create", "Child", "--dry-run", "--json"];
+  const cli = (...flags: string[]) => world.cli.run([...args, ...flags], options);
+  const input = { title: "Child", dry_run: true, project_root: true };
+  const missing = await world.connect(["--allow-writes"]);
+  expect((await cli("--project-root")).err).toContain("No root is configured");
+  expect((await missing.call("create_problem", input)).data.error.message).toContain("No root is configured");
+
+  await Deno.writeTextFile(`${world.project}/.nostrocket.json`, JSON.stringify({ root: "bbbb2" }));
+  const { call } = await world.connect(["--allow-writes"]);
+  const preview = await cli("--project-root");
+  expect(preview.code).toBe(0);
+  for (const data of [JSON.parse(preview.out), (await call("create_problem", input)).data]) {
+    expect(data.dryRun).toBe(true);
+    expect(data.summary).toContain("Leaf");
+    expect(data.summary).toContain(world.leafAt);
+  }
+  expect((await cli()).err).toContain("Say where the problem belongs");
+  expect((await call("create_problem", { ...input, project_root: false })).data.error.message)
+    .toContain("Say where the problem belongs");
+  for (const flags of [["--parent", "aaaa1"], ["--as-root"]]) {
+    expect((await cli("--project-root", ...flags)).code).toBe(2);
+  }
+  for (const extra of [{ parents: ["aaaa1"] }, { new_tree: true }]) {
+    expect((await call("create_problem", { ...input, ...extra })).data.error.code).toBe("BAD_REQUEST");
+  }
+  expect(world.relay.published).toEqual([]);
+});
+
 Deno.test("a project file chooses no signer, and its rocket is announced before a request", LOOSE, async () => {
   await using world = await setUp();
   await Deno.writeTextFile(`${world.project}/.nostrocket.json`, JSON.stringify({ rocket: "Rocket" }));

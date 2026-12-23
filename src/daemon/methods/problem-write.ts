@@ -602,7 +602,7 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
       if (!refs.length === !params.root) {
         throw refs.length ? bad("A problem has either parents or its own new tree, not both") : bad(
           "Say where the problem belongs",
-          "Name the problem it is part of with --parent <problem>, or start a new tree with --as-root.",
+          "Use --parent <problem>, use the checkout's configured root with --project-root, or start a new tree with --as-root.",
         );
       }
       if (params.status !== undefined && !(GENESIS_STATUSES as readonly string[]).includes(params.status)) {

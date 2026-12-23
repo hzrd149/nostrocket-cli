@@ -5,7 +5,7 @@
 // @ts-types="@modelcontextprotocol/sdk/types"
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { checkoutHere, rocketParam, scopeParams, selectedParams } from "../commands/shared.ts";
+import { checkoutHere, createParents, rocketParam, scopeParams, selectedParams } from "../commands/shared.ts";
 import { globals } from "../context.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
 import { type Effect, EFFECTS } from "../rpc/effects.ts";
@@ -86,7 +86,7 @@ const limit = (fallback: number) => z.int().min(0).describe(`Default ${fallback}
 const summaries = z.boolean().describe("Add each problem's summary").optional();
 const coordinates = z.boolean().describe("Add each problem's full coordinate (31971:owner:id)").optional();
 const status = z.array(z.enum([...PROBLEM_STATUSES, "unresolved"])).optional();
-const dry_run = z.boolean().describe("Only return the unsigned event").optional();
+const dry_run = z.boolean().describe("Preview without signing").optional();
 const expect = z.string().describe("Revision ID you read; CONFLICT if no longer current").optional();
 const text = z.string();
 const description = z.string().describe("Paragraphs of up to 560 characters, split by blank lines").optional();
@@ -379,11 +379,12 @@ const TOOLS: Tool[] = [
   }),
   tool({
     name: "create_problem",
-    description: "Create a problem below others, or with new_tree as the top of a new tree.",
+    description: "Choose parents, the checkout's project_root, or new_tree.",
     methods: ["problem.create"],
     input: {
       title,
       parents: z.array(problem).optional(),
+      project_root: z.boolean().optional(),
       new_tree: z.boolean().optional(),
       summary: title.optional(),
       description,
@@ -396,8 +397,14 @@ const TOOLS: Tool[] = [
       repositories: z.array(z.string()).describe("30617:<pubkey>:<name> or naddr").optional(),
       dry_run,
     },
-    run: ({ new_tree: root, child_status: childStatus, dry_run: dryRun, ...rest }, ctx) =>
-      ctx.call("problem.create", { root, childStatus, dryRun, ...rest }),
+    run: ({ parents, project_root, new_tree: root, child_status: childStatus, dry_run: dryRun, ...rest }, ctx) =>
+      ctx.call("problem.create", {
+        parents: createParents(ctx.options, project_root, parents, root),
+        root,
+        childStatus,
+        dryRun,
+        ...rest,
+      }),
   }),
   tool({
     name: "edit_problem",

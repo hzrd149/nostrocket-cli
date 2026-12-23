@@ -1,6 +1,6 @@
 /** The `nostrocket problem` commands that publish. */
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
-import { knownWord } from "./shared.ts";
+import { createParents, knownWord } from "./shared.ts";
 import {
   BITCOIN_HELP,
   EXPECT_HELP,
@@ -18,11 +18,14 @@ const LIMITS = "Titles and summaries have at most 140 characters, paragraphs of 
 const COMMENT_LIMIT = "At most 60000 characters in all; paragraphs may be of any length.";
 
 export const create = writeCommand(
-  `Create a problem, below others with --parent or as the top of a new tree with --as-root. Search first: ` +
+  `Create a problem under --parent or --project-root, or start a new tree with --as-root. Search first: ` +
     `\`nostrocket problem search\`.\n\n${LIMITS}`,
 )
   .arguments("<title:string>")
   .option("--parent <problem:string>", "Problem it is part of (repeatable).", { collect: true })
+  .option("--project-root", "Use this checkout's configured root problem as the parent.", {
+    conflicts: ["parent", "as-root"],
+  })
   .option("--as-root", "Start a new tree.", { conflicts: ["parent"] })
   .option("--summary <text:string>", "One line on what it is about.")
   .option("--description <text:string>", "The description; - for stdin.")
@@ -53,8 +56,8 @@ export const create = writeCommand(
       ...writeParams(options),
       title,
       summary: options.summary,
+      parents: createParents(options, options.projectRoot, options.parent, options.asRoot),
       description: await longText({ given: options.description, file: options.file, stdin: options.stdin }),
-      parents: options.parent,
       root: options.asRoot,
       status: options.status,
       childStatus: options.childStatus,
