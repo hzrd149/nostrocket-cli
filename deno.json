@@ -1,0 +1,47 @@
+{
+  "name": "@nostrocket/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "A `nostrocket` command line and background daemon for the Nostrocket problem tracker, merits and rockets.",
+  "exports": { ".": "./main.ts" },
+  "imports": {
+    "@cliffy/command": "jsr:@cliffy/command@^1.3.1",
+    "@cliffy/prompt": "jsr:@cliffy/prompt@^1.2.1",
+    "@cliffy/table": "jsr:@cliffy/table@^1.3.1",
+    "@libs/qrcode": "jsr:@libs/qrcode@^3.1.0",
+    "@modelcontextprotocol/sdk": "npm:@modelcontextprotocol/sdk@^1.30.0",
+    "@noble/hashes": "npm:@noble/hashes@^2.4.0",
+    "@scure/base": "npm:@scure/base@^2.5.1",
+    "@std/expect": "jsr:@std/expect@^1.0.20",
+    "@std/fmt": "jsr:@std/fmt@^1.0.10",
+    "@std/path": "jsr:@std/path@^1.1.6",
+    "applesauce-core": "npm:applesauce-core@^7.2.0",
+    "applesauce-loaders": "npm:applesauce-loaders@^7.4.0",
+    "applesauce-relay": "npm:applesauce-relay@^7.3.0",
+    "applesauce-signers": "npm:applesauce-signers@^7.4.0",
+    "applesauce-sqlite": "npm:applesauce-sqlite@^7.1.0",
+    "rxjs": "npm:rxjs@^7.8.2",
+    "zod": "npm:zod@^4.1.0"
+  },
+  "tasks": {
+    "cli": "deno run --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run main.ts",
+    "check": "deno check main.ts src/ scripts/ && deno run --allow-read=. scripts/check-imports.ts",
+    "test": "deno test --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run src/",
+    "compile": "deno compile --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run --include skills --output .artifacts/nostrocket main.ts",
+    "release:check": "deno task check && deno lint && deno fmt --check && deno task test && deno publish --dry-run"
+  },
+  "compilerOptions": {
+    "lib": ["ES2022", "ESNext.Disposable", "deno.ns", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "fmt": { "lineWidth": 120, "exclude": [".artifacts/", "**/*.md"] },
+  "lint": { "rules": { "exclude": ["require-await", "no-slow-types"] } },
+  "publish": {
+    "include": ["deno.json", "main.ts", "src/", "skills/", "README.md", "LICENSE", "CHANGELOG.md"],
+    "exclude": ["src/**/__tests__/", "src/testing/"]
+  }
+}

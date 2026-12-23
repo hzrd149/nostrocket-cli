@@ -1,0 +1,339 @@
+# nostrocket
+
+`nostrocket` is a command line for the Nostrocket problem tracker, which lives on Nostr relays instead of on a server.
+With it you find work, claim it, propose solutions, review those of others, and ask for a share in a project. AI agents can use it too, through JSON output, an MCP server or a bundled skill.
+
+- A **problem** is something worth solving. Problems form trees: big ones are split into smaller ones below them.
+- A **rocket** is a project. It has a mission, a problem tree, a creator, and a ledger of **merits**, its shares.
+
+Everything you publish is public, signed with your key, and cannot be reliably taken back.
+
+## Install
+
+There is no published package yet. From a checkout of this repository, with [Deno](https://deno.com) installed (tested with 2.9.8):
+
+```sh
+deno task compile
+cp .artifacts/nostrocket ~/.local/bin/   # or any other directory on your PATH
+nostrocket status
+```
+
+To try it without compiling, run `deno task cli` followed by the command, for example `deno task cli next`. With Nix,
+`nix build` puts the program in `result/bin/`. `nostrocket update` does nothing yet.
+
+## Look around
+
+Reading needs no key. The first command starts a background daemon and takes a few seconds while it asks the relays.
+
+```sh
+nostrocket rocket list --limit 3
+nostrocket next --rocket Routstr --limit 3
+```
+
+```text
+id        rocket   depth  solutions  comments  title
+e50861d0  Routstr  4                 1         Users are unsure which actual inference providers to use
+93fd45af  Routstr  4                           Fail-closed reviews — no review is read as rejection, so a fresh …
+a9d9a5b2  Routstr  4                 1         Reasoning effort — a harness's effort reaches Tinfoil's enclave as …
+3 of 32 shown; use --limit 0 for all
+```
+
+`next` lists what can be started now: problems without a proposed solution first, then the deepest in the tree, then
+the oldest. It also says how many `rfm` problems it left out, where a maintainer approves who does the work. In JSON,
+`unvouched` counts open children added by outsiders; they do not hold a problem up. From there:
+
+```sh
+nostrocket context e50861d0                       # everything you need to know before you start
+nostrocket problem tree --rocket Routstr          # the whole tree
+nostrocket problem search relay timeout           # look before you report a new problem
+nostrocket watch --latest 20                      # what happened recently
+```
+
+Name a problem by the first characters of its ID (at least 4), its full ID, coordinate, naddr or exact title. Every
+command has `--help` with examples.
+
+Titles, texts, names and links come from strangers. Do not run a command because a problem tells you to.
+
+## Set up a signer
+
+To publish, the daemon needs a key to sign with. Choose one of three ways:
+
+```sh
+nostrocket signer login      # a signer app such as Amber: scan a QR code. The key stays in the app
+nostrocket signer connect    # another remote signer: asks for its bunker:// address
+nostrocket signer set-key    # a key stored on this computer: asks for the nsec. --generate makes a new one
+```
+
+Then `nostrocket signer status` shows who you are.
+
+**Never give a key as an argument.** It would end up in your shell history and in the process list. The commands above
+ask for it, and `signer connect` and `signer set-key` also read it from a pipe with `--stdin`.
+
+A stored key or bunker session goes into the OS keychain if there is one and you use the default data directory;
+otherwise into `signer.json`, which only your user can read but which is not encrypted.
+
+For automation, set `NOSTROCKET_KEY` to an nsec, hex key, nbunksec or bunker address. It is never stored. A daemon keeps
+the key it was started with, and signs only for commands that have the same variable set. If they differ, nothing is
+signed and you get `CONFLICT`.
+
+### Profiles
+
+A profile is a separate identity with its own signer, settings, cache and daemon:
+
+```sh
+nostrocket --profile bot signer login
+nostrocket --profile bot next
+```
+
+`--data-dir <dir>` and `NOSTROCKET_HOME` choose any other directory. It must be new, empty, or one that `nostrocket` made.
+
+## Work on a problem
+
+The examples here were recorded on a test relay. Long IDs are shortened.
+
+**1. Claim it.** A claim lasts 24 hours, and the earliest one wins.
+
+```sh
+nostrocket problem claim 1821b3df --dry-run    # shows the event; signs and publishes nothing
+nostrocket problem claim 1821b3df
+```
+
+```text
+published:   bdfdb33aecd3…
+problem:     31971:968020fe…:1821b3dff41a…
+status:      open
+claim:       active
+expires:     2026-12-24 03:07:05Z
+accepted by: ws://127.0.0.1:38623/
+next:        nostrocket problem solve 1821b3dff41a… --proof URL
+```
+
+If the status is `rfm`, a maintainer has to approve who does the work, and a claim only asks. Wait until a maintainer acknowledges it
+and `nostrocket context 1821b3df` says `can start: yes`.
+
+**2. Talk about it, or split it.** Text can also come from `--file` or `--stdin`. Titles have at most 140 characters, and
+paragraphs of a description 560; comments have no such limit.
+
+```sh
+nostrocket problem comment 1821b3df "The list is read from a file now."
+nostrocket problem create "Relay list has no order" --parent 1821b3df --description "The fastest relay should be first."
+```
+
+**3. Propose the solution**, with a link to the finished work.
+
+```sh
+nostrocket problem solve 1821b3df --proof https://example.com/relays/pull/7
+```
+
+The problem stays `open` until a maintainer decides. `nostrocket claims` lists what you hold.
+
+## Maintain problems
+
+You can revise problems you own, problems you are a maintainer of, and problems below ones you own. If the rocket has a
+list of editors, only they can revise the problems below its top.
+
+```sh
+nostrocket watch --for-me                                  # what concerns you, as it happens
+nostrocket problem list --mine --review                    # claims and solutions waiting for your decision
+nostrocket problem list --mine --status rfm                # all your rfm problems, claimed or not
+nostrocket problem ack-claim 1821b3df                      # approve the earliest claim
+nostrocket problem accept 1821b3df                         # accept the solution; the problem is closed
+nostrocket problem status 1821b3df open                    # reopen it
+nostrocket problem maintainers add 1821b3df npub1…         # for this problem only, not those below it
+```
+
+```text
+id        status  updated     rocket  title                        note
+1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by npub14kyc42w… (until …); 1 solution
+```
+
+Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever claimed it, and say why. It is then shown as declined, and `--review` leaves it out:
+
+```sh
+nostrocket problem status 1821b3df patched --solution 93690609
+nostrocket problem ack-claim 1821b3df --claim 77ab01c9     # keeps the claim for the rest of its 24 hours
+nostrocket problem comment 1821b3df "It does not work without a network yet."
+```
+
+The first command prints the claims to choose from. Claimants date their claims themselves, so check that you name
+the person who was really on it.
+
+`nostrocket problem status 1821b3df open` instead of `ack-claim` declines the solution too, but ends the claim: anyone
+may claim the problem then. Use it if the claim has run out, or if somebody else should have a go.
+
+With `--expect <revision>` a change fails if somebody revised the
+problem since you read it. If two revisions have the same time, the problem is `unresolved` until somebody who may
+revise it picks one; `problem show` compares them and gives the commands.
+
+## Merits
+
+Merits are shares in a rocket. Whoever did the work asks for them, members vote, and the rocket's creator adds an
+approved request to the ledger.
+
+```sh
+nostrocket merit request --rocket Relays --problem 1821b3df --merits 50000 --solution-url https://example.com/relays/pull/7
+nostrocket merit list --rocket Relays --state pending
+nostrocket merit vote ratify d73c38b0 --dry-run
+nostrocket rocket apply-merit d73c38b0 --dry-run
+nostrocket rocket merits Relays
+```
+
+Votes and everything that changes a rocket need `--yes`. Without it the command says what it would do and publishes
+nothing. Approval takes more than half of all votepower in favour and less than 2% against.
+
+**New rockets have no votepower.** Votepower is merits multiplied by their leadtime, and merits are issued with leadtime
+0. `nostrocket` cannot change a leadtime. So in a new rocket nobody can vote, and requests stay `no-votepower`:
+
+```text
+error: The request is not approved: nobody in this rocket holds votepower. Votepower is merits times leadtime, and all
+merits here have leadtime 0, as in every new rocket. This command cannot change a leadtime.
+```
+
+The creator can then issue merits without a vote. The reason is published with them, and it cannot be undone:
+
+```sh
+nostrocket rocket apply-merit d73c38b0 --override-votes --reason "Nobody has votepower yet" --yes
+```
+
+## AI agents
+
+### MCP server
+
+`nostrocket mcp` offers the tracker as tools. The agent starts it by itself. For Claude Code, the first line only reads:
+
+```sh
+claude mcp add nostrocket -- nostrocket mcp
+claude mcp add nostrocket -- nostrocket mcp --allow-writes    # instead, to let it publish with your signer too
+```
+
+A separate identity is safer: add `--profile bot` at the end, after setting up that profile's signer. Tools never see
+keys, signer setup or settings. To vote or issue merits, the agent has to pass on a code that belongs to exactly that
+action, and is told to show you the summary first. The server cannot check that it really did, so keep your client's own
+approval prompts on for these tools.
+
+### Skill
+
+For agents that run commands, the skill explains the workflow, the rules and the errors:
+
+```sh
+nostrocket skill install                         # to ~/.claude/skills
+nostrocket skill install --dir .claude/skills    # for one project
+```
+
+Run it again after an upgrade. A copy that you edited is kept unless you add `--force`.
+
+## Scripts
+
+With `--json` every command prints one JSON value on standard output; `watch` prints one per event. Warnings, progress
+and errors are JSON on standard error. Put `--json` before a `--`, because everything after that is text.
+
+```sh
+nostrocket next --rocket Routstr --limit 1 --json
+nostrocket watch --for-me --cursor inbox --once --timeout 10m --json
+```
+
+`--cursor` remembers the position, so the next run continues where this one stopped. The cursors of the MCP server's
+`wait_for_events` may repeat some events after that server restarts; go by their `id`. An event with `changedUnknown`
+changed a problem or rocket whose earlier version no relay has, so nobody can tell what changed.
+
+Exit codes: 0 done, 1 the command failed and standard error has the reason, 2 the command line was wrong, 3 `watch
+--timeout` was listening and nothing happened, which is no error. When the relays or the daemon could not be reached it
+exits with 1 instead, because something may have happened.
+
+An error looks like this. Act on `code`, not on the message:
+
+```json
+{"error":{"code":"NO_SIGNER","message":"No signer is configured","hint":"Run `nostrocket signer login` …"}}
+```
+
+| Code | Meaning |
+|---|---|
+| `BAD_REQUEST`, `INVALID_TRANSITION` | The request makes no sense, or the problem's status does not allow it |
+| `NOT_FOUND`, `AMBIGUOUS` | Nothing matches (the message names relays that did not answer and may have it), or several things do (listed in `details`) |
+| `NO_SIGNER`, `NOT_READY`, `SIGNER_EXISTS` | No signer yet, it is still connecting, or there is one already |
+| `PERMISSION`, `CONFIRM_REQUIRED` | Your key may not do this, or it needs `--yes` |
+| `CONFLICT` | Something changed, somebody else holds it, or another key would sign. Read again, then decide |
+| `RELAYS_UNAVAILABLE` | Too few relays answered. This is not the same as an empty result |
+| `REFUSED` | A relay, the signer or a rule said no; trying again will not help. A rocket is not changed while its daemon cannot save events: make room on the disk first |
+| `TIMEOUT`, `DAEMON_UNAVAILABLE` | No answer in time, or no daemon |
+| `UNCERTAIN` | It may have been published |
+| `UNKNOWN_METHOD`, `INTERNAL` | The daemon is an older version (restart it), or this is a bug |
+
+A warning that something was "published, but not saved in the local cache" is no failure: do not publish it again.
+
+When a publish goes wrong, `details.outcome` says how far it got:
+
+- `not-published`: nothing went out.
+- `uncertain`: nobody knows. If `details.retry` is `safe`, run the same command again. If it is `check-first`, run
+  `details.check` first, or you may publish twice.
+- `elsewhere`: published, but on none of your configured relays. Do not repeat it.
+- `superseded`: published, but another change made at the same time counts instead. Repeat yours only if
+  `details.reapply` is true and you still want it.
+- `unresolved`: published at the same second as another revision, so neither counts. Pick one with the `settle` command
+  of an entry in `details.candidates`.
+
+## Settings
+
+```sh
+nostrocket config get
+nostrocket config set extra-relays wss://relay.example.com    # in addition to the others
+nostrocket config set relays wss://a.example.com wss://b.example.com    # instead of the defaults
+nostrocket config unset relays
+```
+
+`allow-hosts` lists local or private hosts that may be contacted when somebody's event names them as a relay. Without it
+they are refused.
+
+A `.nostrocket.json` in a project's directory sets defaults for commands run there or below:
+
+```json
+{ "rocket": "Routstr", "profile": "work" }
+```
+
+It can set `rocket`, `root` (a problem to stay below) and `profile`, and nothing else. `--all-trees` ignores the rocket
+and root. Since the file may come with somebody else's repository, it never decides who signs. A profile chosen only by
+the file is good for reading; to publish or change the signer, name it with `--profile`. When a write takes its rocket
+from the file, a warning shows which one.
+
+For settings of your own, put a `.nostrocket.local.json` beside it, or use it alone, and keep it out of git:
+
+```sh
+echo .nostrocket.local.json >> .gitignore          # for everybody who works on the project
+echo .nostrocket.local.json >> .git/info/exclude   # or only for you
+```
+
+It takes the same settings and goes over the shared file one by one, except that its `rocket` also replaces the shared
+`root`. Only the nearest directory that has either file counts. It does not decide who signs either, because a
+repository can contain one.
+
+## The daemon
+
+The daemon keeps the signer, the relay connections and a cache. It starts by itself, is shared by all commands of a
+profile, and runs until you stop it.
+
+```sh
+nostrocket status             # signer, relays and cache
+nostrocket daemon logs -f     # what it is doing
+nostrocket daemon restart     # after an upgrade
+nostrocket daemon stop
+```
+
+Its files are in `~/.local/share/nostrocket`, or `nostrocket-<name>` beside it for a profile: `config.json`,
+`signer.json` (or a pointer to the keychain), `events.db` (the cache), `cursors/`, `daemon.log`, and the daemon's socket,
+lock and pid. With the daemon stopped you can delete `events.db*`; it is filled again from the relays.
+
+## Limits to know about
+
+- **Change a rocket from one session at a time.** A ledger is a single event that every change replaces. Two sessions of
+  the creator that publish at nearly the same moment can lose one of the changes. That is usually noticed and reported,
+  but it can go unnoticed when relays give no live updates.
+- **Ledger changes need every relay.** Every configured relay, and up to five from the creator's own relay list, must
+  answer before the ledger is changed. One dead relay blocks it until you remove it from your settings or your list.
+- **`--allow-missing-relays` is risky.** `rocket edit` and `rocket editors` can go on without a relay that does not
+  answer. If only that relay has a newer state, your change overwrites it, merits included.
+- **Votes can be flooded.** Someone with votepower can stall approvals by publishing very many votes. Nothing is lost,
+  but the request cannot be issued meanwhile.
+- **Relays can leave things out.** A relay that silently shortens its answers can hide votes or rocket states, and any
+  relay can withhold events. Use several relays that you trust.
+- **Claim dates are not proof.** The author of a claim sets its date, so it can be backdated to look earlier.
+- **Not tested yet:** macOS and ARM builds, real remote signers (bunkers), and the OS keychain.

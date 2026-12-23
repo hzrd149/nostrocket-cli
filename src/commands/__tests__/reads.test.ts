@@ -1,0 +1,309 @@
+import { expect } from "@std/expect";
+import { NostrConnectProvider, PrivateKeySigner } from "applesauce-signers";
+import { createPool } from "../../daemon/pool.ts";
+import { Cli } from "../../testing/cli.ts";
+import { actionEvent, problemAt, problemEvent, rocketEvent, testKey } from "../../testing/events.ts";
+import { eventually, LOOSE } from "../../testing/home.ts";
+import { TestRelay } from "../../testing/relay.ts";
+
+const NOW = Math.floor(Date.now() / 1000);
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const id = (start: string) => start.padEnd(64, "0");
+
+function world() {
+  const owner = testKey();
+  const top = problemAt(owner.pubkey, id("aaaa"));
+  const root = problemEvent(owner, { id: id("aaaa"), title: "Root", status: "children", at: NOW - 900 });
+  const leaf = problemEvent(owner, {
+    id: id("bbbb"),
+    title: "Leaf \x1b]0;owned\x07\x1b[31mred",
+    root: top,
+    parents: [top],
+    at: NOW - 800,
+    content: "First\nline \x1b[2J",
+  });
+  const other = problemEvent(testKey(), { id: id("cccc"), title: "Elsewhere", at: NOW - 700 });
+  const rocket = rocketEvent(owner, { name: "Test", problem: top, at: NOW - 900 });
+  const says = (content: string, at = Math.floor(Date.now() / 1000)) =>
+    actionEvent(testKey(), problemAt(owner.pubkey, id("bbbb")), leaf.id, { content, at });
+  return { owner, says, events: [root, leaf, other, rocket] };
+}
+
+/** Collects the JSON lines a running command prints. */
+function lines(child: Deno.ChildProcess): Record<string, unknown>[] {
+  const seen: Record<string, unknown>[] = [];
+  (async () => {
+    let rest = "";
+    for await (const text of child.stdout.pipeThrough(new TextDecoderStream())) {
+      const parts = (rest + text).split("\n");
+      rest = parts.pop()!;
+      seen.push(...parts.map((line) => JSON.parse(line)));
+    }
+  })().catch(() => {});
+  return seen;
+}
+
+Deno.test(
+  "reads through the CLI: JSON on stdout, plain text without terminal codes, warnings on stderr",
+  LOOSE,
+  async () => {
+    const w = world();
+    await using relay = TestRelay.start({ events: w.events });
+    await using cli = await Cli.create();
+    await cli.json(["config", "set", "relays", relay.url]);
+    await cli.run(["problem", "list"]);
+    const next = await cli.json(["next", "--rocket", "Test"]);
+    expect([next.total, next.problems[0].id]).toEqual([1, id("bbbb")]);
+    for (
+      const args of [
+        ["problem", "list"],
+        ["problem", "show", "bbbb"],
+        ["problem", "tree", "aaaa"],
+        ["problem", "search", "leaf"],
+        ["problem", "history", "bbbb"],
+        ["problem", "comments", "bbbb"],
+        ["next"],
+        ["context", "bbbb"],
+        ["rocket", "list"],
+        ["rocket", "show", "Test"],
+        ["rocket", "history", "Test"],
+        ["rocket", "merits", "Test"],
+        ["merit", "list"],
+        ["product", "list"],
+        ["auction", "list"],
+        ["address", "list"],
+        ["status"],
+      ]
+    ) {
+      const { code, out, err } = await cli.run(args);
+      expect([args, code, err]).toEqual([args, 0, ""]);
+      // deno-lint-ignore no-control-regex
+      expect([args, /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(out)]).toEqual([args, false]);
+    }
+    await relay.goOffline();
+    await cli.run(["daemon", "stop"]);
+    const offline = await cli.run(["problem", "list", "--offline", "--json"]);
+    expect([offline.code, JSON.parse(offline.out).total]).toEqual([0, 3]);
+    expect(offline.err.trim().split("\n").map((line) => JSON.parse(line).warning)).toEqual([
+      expect.stringContaining("offline"),
+    ]);
+  },
+);
+
+Deno.test("no cache and no relay: exit 1 with RELAYS_UNAVAILABLE and nothing on stdout", LOOSE, async () => {
+  await using relay = TestRelay.start();
+  await relay.goOffline();
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  const { code, out, err } = await cli.run(["problem", "list", "--json"]);
+  expect([code, out]).toEqual([1, ""]);
+  expect(JSON.parse(err.trim().split("\n").at(-1)!).error.code).toBe("RELAYS_UNAVAILABLE");
+});
+
+Deno.test(".nostrocket.json gives defaults that options replace, and cannot name relays", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: w.events });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  await cli.run(["problem", "list"]);
+  const cwd = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${cwd}/.nostrocket.json`, '{"rocket":"Test"}');
+    expect((await cli.json(["problem", "list"], { cwd })).total).toBe(2);
+    expect((await cli.json(["problem", "list", "--all-trees"], { cwd })).total).toBe(3);
+    expect((await cli.json(["problem", "list", "--root", "cccc"], { cwd })).total).toBe(1);
+    expect((await cli.json(["rocket", "show"], { cwd })).name).toBe("Test");
+    await Deno.writeTextFile(`${cwd}/.nostrocket.json`, '{"rocket":"Test","relays":["wss://evil.example"]}');
+    const { out, err } = await cli.run(["problem", "list", "--json"], { cwd });
+    expect(JSON.parse(out).total).toBe(2);
+    expect(JSON.parse(err).warning).toContain('ignored "relays"');
+    expect((await cli.run(["config", "get"])).out).not.toContain("evil");
+  } finally {
+    await Deno.remove(cwd, { recursive: true });
+  }
+});
+
+Deno.test("watch survives a daemon restart, and its cursor resumes without loss or repeats", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: w.events });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  await cli.run(["problem", "list"]);
+  const child = cli.spawn(["watch", "--cursor", "inbox", "--json"]);
+  const seen = lines(child);
+  child.stderr.cancel().catch(() => {});
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    relay.add(w.says("1"));
+    await eventually(() => seen.length === 1, "the first comment");
+    await cli.json(["daemon", "restart"]);
+    relay.add(w.says("2"));
+    await eventually(() => seen.length === 2, "the second comment", 15_000);
+    // Killed between printing an event and saving the cursor, the next run would print it again.
+    const file = `${cli.home}/cursors/inbox.json`;
+    await eventually(
+      () => seen.every(({ id }) => Deno.readTextFileSync(file).includes(String(id))),
+      "the cursor to be saved",
+    );
+  } finally {
+    child.kill("SIGTERM");
+    await child.status;
+  }
+  relay.add(w.says("3"));
+  const rest = await cli.run(["watch", "--cursor", "inbox", "--once", "--timeout", "15s", "--json"]);
+  expect(rest.code).toBe(0);
+  const resumed = rest.out.trim().split("\n").map((line) => JSON.parse(line).content);
+  expect([...seen.map((event) => event.content), ...resumed]).toEqual(["1", "2", "3"]);
+  const idle = await cli.run(["watch", "--cursor", "inbox", "--timeout", "1s", "--json"]);
+  expect([idle.code, idle.out]).toEqual([3, ""]);
+});
+
+Deno.test("watch: --latest, --count, and where a new cursor starts", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: [...w.events, w.says("a", NOW - 300), w.says("b", NOW - 200)] });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  const watch = async (...args: string[]) => {
+    const { code, out, err } = await cli.run(["watch", "--type", "comment", ...args, "--json"]);
+    return { code, err, texts: out.split("\n").filter(Boolean).map((line) => JSON.parse(line).content) };
+  };
+  expect(await watch("--latest", "1")).toMatchObject({ code: 0, texts: ["b"] });
+  expect(await watch("--latest", "5")).toMatchObject({ code: 0, texts: ["a", "b"] });
+  for (const option of ["--count", "--latest"]) expect((await watch(option, "0")).code).toBe(2);
+  const now = await watch("--cursor", "now", "--once", "--timeout", "1s");
+  expect([now.code, now.texts, now.err]).toEqual([3, [], expect.stringContaining("add --since")]);
+  // The same command again goes on where it was.
+  const early = ["--cursor", "early", "--since", "1h", "--once", "--timeout", "1s"];
+  expect(await watch(...early, "--count", "1")).toMatchObject({ code: 0, texts: ["a"] });
+  expect(await watch(...early)).toMatchObject({ code: 0, texts: ["b"] });
+  expect(await watch(...early)).toMatchObject({ code: 3, texts: [] });
+});
+
+Deno.test("watch: what a closed pipe did not take is not marked as read", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: w.events });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  await cli.run(["problem", "list"]);
+  const child = cli.spawn(["watch", "--cursor", "pipe", "--json"]);
+  child.stderr.cancel().catch(() => {});
+  const file = `${cli.home}/cursors/pipe.json`;
+  const saved = () => Deno.readTextFile(file).catch(() => "");
+  await eventually(async () => (await saved()) !== "", "the cursor", 10_000);
+  await pause(1_000);
+  const [first, second] = [w.says("taken"), w.says("lost")];
+  relay.add(first);
+  const reader = child.stdout.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toContain("taken");
+  await reader.cancel();
+  await eventually(async () => (await saved()).includes(first.id), "the first event to be saved");
+  relay.add(second);
+  expect((await child.status).code).toBe(0);
+  expect(await saved()).not.toContain(second.id);
+  const rest = await cli.run(["watch", "--cursor", "pipe", "--once", "--timeout", "10s", "--json"]);
+  expect(rest.out.trim().split("\n").map((line) => JSON.parse(line).content)).toEqual(["lost"]);
+});
+
+Deno.test("status --watch prints again when something changes", LOOSE, async () => {
+  await using relay = TestRelay.start({ events: world().events });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  const child = cli.spawn(["status", "--watch", "--json"]);
+  const seen = lines(child);
+  child.stderr.cancel().catch(() => {});
+  try {
+    await eventually(() => seen.length === 1, "the first status", 10_000);
+    await cli.run(["problem", "list"]);
+    await eventually(() => JSON.stringify(seen.at(-1)).includes('"live"'), "the relay to be live", 10_000);
+  } finally {
+    child.kill("SIGTERM");
+    await child.status;
+  }
+});
+
+Deno.test("every read command has a description and an example", async () => {
+  await using cli = await Cli.create();
+  const groups: Record<string, string[]> = {
+    problem: ["list", "show", "tree", "search", "history", "comments"],
+    rocket: ["list", "show", "history", "merits"],
+    merit: ["list", "show"],
+    product: ["list"],
+    auction: ["list"],
+    address: ["list"],
+  };
+  const commands = [["next"], ["context"], ["claims"], ["watch"], ["status"]];
+  for (const [group, names] of Object.entries(groups)) commands.push(...names.map((name) => [group, name]));
+  await Promise.all(commands.map(async (command) => {
+    const { code, out } = await cli.run([...command, "--help"]);
+    expect([command, code, out.includes("Examples:"), out.includes("Description:")]).toEqual([command, 0, true, true]);
+  }));
+});
+
+Deno.test("watch --timeout counts from the last event, and --for-me waits for a connecting signer", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: w.events });
+  const pool = createPool();
+  const provider = new NostrConnectProvider({
+    relays: [relay.url],
+    upstream: new PrivateKeySigner(w.owner.secret),
+    bunkerSecret: "s",
+    pool,
+    onConnect: () => true,
+  });
+  await provider.start();
+  await using cli = await Cli.create();
+  try {
+    await cli.json(["config", "set", "relays", relay.url]);
+    await cli.json(["daemon", "stop"]);
+    const env = { NOSTROCKET_KEY: await provider.getBunkerURI(), NOSTROCKET_KEYCHAIN: "off" };
+    const child = cli.spawn(["watch", "--for-me", "--timeout", "3s", "--json"], { env });
+    const seen = lines(child);
+    child.stderr.cancel().catch(() => {});
+    for (const count of [1, 2, 3]) {
+      // The first may come while the daemon starts; each one after that comes within the time, but not all together.
+      await new Promise((resolve) => setTimeout(resolve, 1_800));
+      relay.add(w.says(String(count)));
+      await eventually(() => seen.length === count, `event ${count}`);
+    }
+    expect((await child.status).code).toBe(0);
+  } finally {
+    await provider.stop();
+    pool.close();
+  }
+});
+
+Deno.test("watch: exit code 3 only when something could have been heard", LOOSE, async () => {
+  const w = world();
+  await using relay = TestRelay.start({ events: w.events });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  const watch = async (...args: string[]) => {
+    const { code, out, err } = await cli.run(["watch", ...args, "--json"]);
+    expect(out).toBe("");
+    return { code, err, error: err.split("\n").map((line) => /"code":"(\w+)"/.exec(line)?.[1]).find(Boolean) };
+  };
+  const once = ["--once", "--timeout", "1500ms"];
+  await relay.goOffline();
+  // Nothing cached, so there is nothing to begin with.
+  expect(await watch("--latest", "5")).toMatchObject({ code: 1, error: "RELAYS_UNAVAILABLE" });
+  expect(await watch(...once)).toMatchObject({ code: 1, error: "RELAYS_UNAVAILABLE" });
+  relay.goOnline();
+  await pause(1_100);
+  await cli.run(["problem", "list", "--json"]);
+  expect((await watch(...once)).code).toBe(3);
+  // Cached, but deaf.
+  await relay.goOffline();
+  await eventually(async () => (await cli.json(["status"])).relays[0].state === "failed", "the outage", 10_000);
+  expect(await watch(...once)).toMatchObject({ code: 1, error: "RELAYS_UNAVAILABLE" });
+  // A daemon that does not answer.
+  const { pid } = await cli.json(["status"]);
+  Deno.kill(pid, "SIGSTOP");
+  try {
+    const [latest, frozen] = await Promise.all([watch("--latest", "5"), watch("--once", "--timeout", "12s")]);
+    expect(latest).toMatchObject({ code: 1, error: "DAEMON_UNAVAILABLE" });
+    expect(frozen).toMatchObject({ code: 1, error: "DAEMON_UNAVAILABLE" });
+    expect(frozen.err).not.toContain("reconnected");
+  } finally {
+    Deno.kill(pid, "SIGCONT");
+  }
+});

@@ -1,0 +1,95 @@
+/** Options and rendering the read commands have in common. */
+import { Command, ValidationError } from "@cliffy/command";
+import { project } from "../context.ts";
+import { short, time } from "../output.ts";
+import { cleanLine, cleanText } from "../redact.ts";
+import { toCliError } from "../rpc/errors.ts";
+import type { CommentDto, Listing, ProblemRef, ProblemRow, ReadOptions, SolutionDto } from "../rpc/types.ts";
+
+/** A command that reads: every one can force a refresh or stay off the network. */
+export function readCommand(description: string) {
+  return new Command()
+    .description(description)
+    .option("--refresh", "Ask the relays again and wait, however fresh the cache is.")
+    .option("--offline", "Answer from the cache; contact no relay.", { conflicts: ["refresh"] });
+}
+
+export const readParams = (options: ReadOptions): ReadOptions => ({
+  ...(options.refresh ? { refresh: true } : {}),
+  ...(options.offline ? { offline: true } : {}),
+});
+
+/** `--rocket` and `--root`, else the project file's, unless `--all-trees`. A given option replaces both defaults. */
+export function scopeParams(options: { rocket?: string; root?: string; allTrees?: boolean }) {
+  const { rocket, root } = options.rocket !== undefined || options.root !== undefined || options.allTrees
+    ? options
+    : project(options);
+  return { rocket, root };
+}
+
+/** `--rocket`, else the project file's. */
+export const rocketParam = (options: { rocket?: string }) => options.rocket ?? project(options).rocket;
+
+/** For options that count something: a negative number is a mistake in the command line. */
+export const whole = {
+  value: (count: number): number => {
+    if (count >= 0) return count;
+    throw new ValidationError(`Expected a whole number from 0, but got "${count}".`);
+  },
+};
+
+/** For options in a notation of their own: what `parse` refuses is a mistake in the command line. */
+export const readable = (parse: (input: string) => unknown) => ({
+  value: (input: string): string => {
+    try {
+      parse(input);
+      return input;
+    } catch (error) {
+      const { message, hint } = toCliError(error);
+      throw new ValidationError(hint ? `${message}. ${hint}` : message);
+    }
+  },
+});
+
+/** For options that take a list of known words. */
+export const among = (known: readonly string[]) => ({
+  value: (words: string[]): string[] => words.map((word) => knownWord(word, known)),
+});
+
+/** A word that must be one of a few. */
+export function knownWord(word: string, known: readonly string[]): string {
+  if (known.includes(word)) return word;
+  throw new ValidationError(`Unknown value "${cleanLine(word)}". Known: ${known.join(", ")}.`);
+}
+
+export const LIMIT_HELP = (count: number) => `Most rows to show; 0 for all (default ${count}).`;
+export const ROCKET_HELP = "Only this rocket's tree: name, coordinate, naddr, or npub…/Name.";
+export const ROOT_HELP = "Only the tree below this problem.";
+export const ALL_HELP = "Every tree, whatever .nostrocket.json says.";
+
+/** Say how much of a list is shown. */
+export function footer(shown: number, { total, truncated }: Listing, noun = "shown"): void {
+  if (truncated) console.log(`${shown} of ${total} ${noun}; use --limit 0 for all`);
+}
+
+export const day = (seconds: number | undefined): string => time(seconds).slice(0, 10);
+export const line = (text: string): void => console.log(cleanLine(text));
+
+/** Marks that must not be missed next to a title. */
+export const marks = (row: ProblemRow): string =>
+  `${row.unverified ? " [UNVERIFIED]" : ""}${row.deleted ? " [DELETED]" : ""}`;
+
+export const refLine = (ref: ProblemRef): string => `${short(ref.id, 8)}  ${ref.status.padEnd(10)}  ${ref.title}`;
+
+export const rocketName = (coordinate: string | undefined): string => coordinate?.split(":").slice(2).join(":") ?? "";
+
+/** An indented block of someone else's text. */
+export function block(text: string, indent = "  "): void {
+  for (const row of cleanText(text).split("\n")) console.log(`${indent}${row}`);
+}
+
+export function comment(item: CommentDto & Pick<SolutionDto, "declined">): void {
+  console.log(`${short(item.id, 8)}  ${time(item.at)}  ${item.by}${item.declined ? "  (declined)" : ""}`);
+  block(item.content);
+  if (item.truncated) console.log("  (cut; --full shows all)");
+}

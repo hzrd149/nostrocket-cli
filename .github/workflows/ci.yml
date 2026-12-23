@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - run: deno install --frozen --entrypoint main.ts
+      - run: deno task check
+      - run: deno lint
+      - run: deno fmt --check
+      - run: deno task test
+      - name: Check the JSR package without publishing it
+        run: deno publish --dry-run
+      - name: Check that the lockfile covers the tests and scripts too
+        run: git diff --exit-code deno.lock
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, os: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+          - { runner: macos-15-intel, os: darwin, arch: x64 }
+          - { runner: macos-15, os: darwin, arch: arm64 }
+    name: build (${{ matrix.os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - run: deno install --frozen --entrypoint main.ts
+      - run: deno task compile
+      - name: Smoke test standalone command and daemon
+        run: sh scripts/smoke-daemon.sh "$PWD/.artifacts/nostrocket" "$(jq -r .version deno.json)"
+
+  nix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, system: x86_64-linux }
+          - { runner: ubuntu-24.04-arm, system: aarch64-linux }
+          - { runner: macos-15-intel, system: x86_64-darwin }
+          - { runner: macos-15, system: aarch64-darwin }
+    name: nix (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      # Builds the package and starts its daemon from the store path.
+      - run: nix flake check --print-build-logs
