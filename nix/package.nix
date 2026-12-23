@@ -27,14 +27,7 @@ let
       mv deno.json.tmp deno.json
     '';
 
-    runFlags = [
-      "--allow-read"
-      "--allow-write"
-      "--allow-env"
-      "--allow-net"
-      "--allow-sys"
-      "--allow-run"
-    ];
+    runFlags = [ "-P=nostrocket" ];
 
     # `sh` and `setsid` launch the daemon; `secret-tool` reaches the Linux keychain.
     runtimeInputs = [

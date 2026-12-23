@@ -1,11 +1,11 @@
-#!/usr/bin/env -S deno run --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run
+#!/usr/bin/env -S deno run -RWENS --allow-run
 /**
  * `nostrocket`: a command-line client for the Nostrocket problem tracker, merits and rockets, backed by a per-identity
  * background daemon that keeps the signer, relay connections and event cache alive between commands.
  *
  * @example
  * ```sh
- * deno run -A jsr:@hzrd149/nostrocket-cli status --json
+ * deno run -RWENS --allow-run jsr:@hzrd149/nostrocket-cli status --json
  * ```
  *
  * @module

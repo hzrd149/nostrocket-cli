@@ -24,11 +24,14 @@
     "rxjs": "npm:rxjs@^7.8.2",
     "zod": "npm:zod@^4.1.0"
   },
+  "permissions": {
+    "nostrocket": { "read": true, "write": true, "env": true, "net": true, "sys": true, "run": true }
+  },
   "tasks": {
-    "cli": "deno run --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run main.ts",
+    "cli": "deno run -P=nostrocket main.ts",
     "check": "deno check main.ts src/ scripts/ && deno run --allow-read=. scripts/check-imports.ts",
-    "test": "deno test --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run src/",
-    "compile": "deno compile --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run --include skills --output .artifacts/nostrocket main.ts",
+    "test": "deno test -P=nostrocket src/",
+    "compile": "deno compile -P=nostrocket --include skills --output .artifacts/nostrocket main.ts",
     "release:check": "deno task check && deno lint && deno fmt --check && deno task test && deno publish --dry-run"
   },
   "compilerOptions": {

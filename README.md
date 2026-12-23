@@ -33,13 +33,15 @@ curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/ins
 **With [Deno](https://deno.com)** (tested with 2.9.8), from JSR:
 
 ```sh
-deno install --global --name nostrocket \
-  --allow-read --allow-write --allow-env --allow-net --allow-sys --allow-run \
-  jsr:@hzrd149/nostrocket-cli
+deno install --global --name nostrocket -RWENS --allow-run jsr:@hzrd149/nostrocket-cli
 ```
 
-The daemon needs these permissions for its cache and settings, the relays, and the programs that start it and reach the
-OS keychain. By default Deno does not install versions that are less than 24 hours old, so a new release may not be
+`-RWENS` grants read, write, environment, network and system access; `--allow-run` lets the CLI start its daemon and
+reach the OS keychain. The checkout's `cli`, `test` and `compile` tasks opt into the same grants with `-P=nostrocket`.
+For global installs, Deno 2.9.8 looks up `-P` in the caller's configuration, not the JSR package's, and does not
+carry it into the installed launcher. The flags above work from outside a checkout.
+
+By default Deno does not install versions that are less than 24 hours old, so a new release may not be
 available this way until a day later.
 
 To upgrade, run the same command with `--force`, then `nostrocket daemon restart`.
