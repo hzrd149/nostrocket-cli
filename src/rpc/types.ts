@@ -1,4 +1,5 @@
 // JSON-safe data transfer objects exchanged between the daemon and its clients. Never carry key material.
+import type { ProblemWarning, RankCriterion } from "../protocol/mod.ts";
 
 /** The daemon's signer, without secrets. */
 export interface SignerStatus {
@@ -125,6 +126,11 @@ export interface ScopeParams {
   rocket?: string;
   /** Problem at the top of the tree; wins over the rocket's own. */
   root?: string;
+  /**
+   * What chose these when nobody typed them: a project file's name, or `git remotes`. A repository can come from
+   * anybody, so a rocket chosen that way does not settle which of several speaks for a tree.
+   */
+  setBy?: string;
 }
 
 /** What a client read in its working directory. The daemon matches it with what it knows, and tells no relay. */
@@ -400,12 +406,92 @@ export interface ClaimList extends Listing {
   claims: MyClaim[];
 }
 
+/** What narrows `next`. A problem has to pass all of them. */
+export interface WorkFilters {
+  /** Words that all occur in title, summary or description. */
+  search?: string;
+  /** Only problems for which `context` would list a repository. */
+  hasRepo?: boolean;
+  /** Only problems whose current revision is from then or later, as `updatedAt` has it. */
+  updatedSince?: number;
+}
+
+/** What to know about a problem before choosing it. */
+export interface WorkNote {
+  code:
+    | "no-signer"
+    | "cannot-claim"
+    | "added-by-outsider"
+    | "no-repository"
+    | "doubtful-repository"
+    | "solutions-waiting"
+    | "solutions-declined"
+    | "claims-expired"
+    | "outsider-children"
+    | "rockets-compete"
+    | "stale"
+    /** Something looks wrong with its events. */
+    | ProblemWarning;
+  note: string;
+}
+
+/** What a key is to a problem, and may do to it. */
+export interface WorkStanding {
+  roles?: string[];
+  allowed?: string[];
+}
+
+/** A row of `next`. */
+export interface WorkRow extends ProblemRow {
+  /** Links below the top of its tree, or below the top asked for. */
+  depth: number;
+  /** Open children added by keys with no say over the problem, which therefore do not hold it up. */
+  unvouched?: number;
+  /** With `explain`: its place in this list, and which criterion puts it behind the one before it. */
+  rank?: { place: number; by?: RankCriterion; note: string };
+  /** With `explain` or `withContext`: what is true of this problem, but not of all in the list. */
+  notes?: WorkNote[];
+  // The rest is there with `withContext`.
+  /** The problems above it, nearest first and the top of the tree last: IDs in `context.ancestors`. */
+  above?: string[];
+  /** How many there are, when `above` leaves some out. */
+  aboveTotal?: number;
+  /** Where its code is: positions in `context.repositories`, from 0. */
+  repositories?: number[];
+  /** Characters in its description, when the summary is not all of it. */
+  descriptionLength?: number;
+  /** How the selected rocket relates to it, when that is not the same for all. */
+  relation?: RocketRelation;
+  /** What it adds to `context.you`. */
+  you?: WorkStanding;
+}
+
+/** What several rows of `next` have in common. */
+export interface WorkContext {
+  /** The rockets that speak for the trees of the rows. When there are several trees, a row names its own in `rocket`. */
+  governing?: GoverningRocket[];
+  /** The rocket the list is limited to. */
+  selected?: Partial<SelectedRocket>;
+  /** Every problem above one of the rows, with a short ID that commands take. */
+  ancestors: ProblemRef[];
+  repositories: SourcedRepository[];
+  /** Nobody holds any of the problems listed. */
+  unclaimed: true;
+  /** What you are to all of them, and may do. Without a signer that is nothing. */
+  you: WorkStanding & { key?: string; allowed: string[] };
+}
+
 /** `next`: what could be started now, best first. */
 export interface NextList extends ProblemList {
   /** With `here`: the project that the checkout matched. */
   here?: ProjectMatch;
-  /** `unvouched`: open children added by keys with no say over the problem, which therefore do not hold it up. */
-  problems: (ProblemRow & { depth: number; unvouched?: number })[];
+  /** How many problems could be started but do not pass the filters. `total` counts those that do. */
+  filteredOut?: number;
+  problems: WorkRow[];
+  /** What is true of every row, when there are several. */
+  notes?: WorkNote[];
+  /** With `withContext`: what the rows refer to, each said once. */
+  context?: WorkContext;
   /** Problems left out because a maintainer has to approve who does them, and the command that lists them. */
   rfm?: { total: number; list: string };
   /** Your own claims that still run. Finish these first. */
@@ -479,6 +565,8 @@ export interface SelectedRocket extends RocketRow {
   relation: RocketRelation;
   /** Whether the problem is in this rocket's tree. */
   inTree: boolean;
+  /** What chose it when nobody typed it: a project file's name, or `git remotes`. */
+  setBy?: string;
   /** Nobody with a say over the problem it is about vouches for it. */
   unvouched?: true;
   /** What to be careful about. */
@@ -529,8 +617,10 @@ export interface ProblemContext {
   };
   /** The rocket that speaks for the tree; `rocket show` has more. */
   rocket?: GoverningRocket;
-  /** The rocket asked for, whether or not it speaks for the tree. */
+  /** The rocket asked for, or else the project file's, whether or not it speaks for the tree. */
   selected?: SelectedRocket;
+  /** Why the rocket that a project file names is not there. Nothing else depends on it. */
+  unselected?: string;
   /** Other rockets about this problem, one above it or one below it. */
   related?: Listing & { items: RelatedRocket[] };
   /** Where the code is, from the problem, its ancestors, the rocket that governs and the one asked for. */

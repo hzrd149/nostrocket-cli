@@ -108,7 +108,7 @@ function project(
   { rocket, root, ...matched }:
     & { rocket?: Rocket; root?: string }
     & Pick<ProjectMatch, "repositories" | "problems">,
-  start?: string,
+  { setBy, start }: { setBy: string; start?: string },
 ): Candidate {
   const top = root ?? rocket?.problem?.coordinate;
   const node = top === undefined ? undefined : snapshot.state.problems.get(top);
@@ -129,7 +129,7 @@ function project(
   return {
     ...(lone ? { lone } : {}),
     match: { ...match, reason: explain(match, { start, competing, part, lone }) },
-    scope: { rocket: rocket?.coordinate, root: root === rocket?.problem?.coordinate ? undefined : root },
+    scope: { rocket: rocket?.coordinate, root: root === rocket?.problem?.coordinate ? undefined : root, setBy },
   };
 }
 
@@ -182,7 +182,9 @@ export function matchProjects(snapshot: Snapshot, hits: Hits): Candidate[] {
     };
   });
   const order = (candidate: Candidate) => Number(!candidate.match.rocket);
-  return [...rockets, ...problems].map((item) => project(snapshot, item)).sort((a, b) => order(a) - order(b));
+  return [...rockets, ...problems].map((item) => project(snapshot, item, { setBy: "git remotes" })).sort((a, b) =>
+    order(a) - order(b)
+  );
 }
 
 /** What a project file names, among what is held. */
@@ -207,7 +209,8 @@ async function fromFile(
   const candidates = rockets.flatMap((coordinate) =>
     roots.map((top) => {
       const speaks = coordinate ?? (top && snapshot.state.problems.get(top)?.authority.rocket);
-      return project(snapshot, { rocket: speaks ? snapshot.state.rockets.get(speaks) : undefined, root: top }, start);
+      const named = speaks ? snapshot.state.rockets.get(speaks) : undefined;
+      return project(snapshot, { rocket: named, root: top }, { setBy: file, start });
     })
   );
   const unknown = rockets.length ? "root problem" : "rocket";

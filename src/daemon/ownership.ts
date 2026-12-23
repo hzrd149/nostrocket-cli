@@ -109,12 +109,16 @@ export interface ProblemRockets {
   related?: Listing & { items: RelatedRocket[] };
 }
 
-/** Which rockets have to do with a problem, and how. `selected` is the rocket the reader asked for. */
+/**
+ * Which rockets have to do with a problem, and how. `selected` is the rocket the reader asked for or, with `setBy`,
+ * the one that a project file or a git remote points to.
+ */
 export function problemRockets(
   { state, deletedRockets }: Snapshot,
   node: ProblemNode,
   index: RocketIndex,
   selected?: Rocket,
+  setBy?: string,
 ): ProblemRockets {
   const places = new Map<string, RocketRelation>([[node.coordinate, "same"]]);
   for (const coordinate of above(state, node)) places.set(coordinate, "encloses");
@@ -156,13 +160,19 @@ export function problemRockets(
     const relation = relationOf(rocket);
     const inTree = relation !== "nested" && relation !== "none";
     const unvouched = inTree && !vouched(rocket, relation);
+    // Nobody asked for a rocket with `setBy`, so that a problem is not in its tree is nothing to act on.
     const notes = [
-      ...(relation === "none" ? ["This problem is not in this rocket's tree; its repositories are left out."] : []),
-      ...(relation === "nested"
+      ...(relation === "none" && !setBy
+        ? ["This problem is not in this rocket's tree; its repositories are left out."]
+        : []),
+      ...(relation === "nested" && !setBy
         ? ["This problem is above the one this rocket is about, not in its tree; its repositories are left out."]
         : []),
       ...(unvouched
         ? ["Nobody with a say over the problem it is about vouches for it. Check its repositories before you use them."]
+        : []),
+      ...(relation === "competes"
+        ? ["Others have an equal right to the tree. None speaks for it unless you name one with --rocket."]
         : []),
       ...(deletedRockets.has(rocket.coordinate) ? ["Its creator deleted it."] : []),
     ];
@@ -170,6 +180,7 @@ export function problemRockets(
       ...rocketRow(rocket),
       relation,
       inTree,
+      ...(setBy ? { setBy } : {}),
       ...(unvouched ? { unvouched: true } : {}),
       ...(notes.length ? { note: notes.join(" ") } : {}),
     };
@@ -186,7 +197,7 @@ export function problemRockets(
  * Where a problem's code is, and who says so: the problem, those above it, the governing rocket and the one asked for,
  * unless the problem is not in its tree. Related rockets give nothing. Each kind of source is named once, the nearest.
  */
-export function problemRepositories(
+function problemRepositories(
   { state }: Snapshot,
   node: ProblemNode,
   { governing, selected }: Pick<ProblemRockets, "governing" | "selected">,
@@ -216,6 +227,27 @@ export function problemRepositories(
     });
   }
   return [...found.values()];
+}
+
+/** The rockets around a problem, and where its code is. */
+export type Surroundings = ProblemRockets & { repositories: SourcedRepository[] };
+
+/** What is around the problems of one answer, each looked up once. */
+export function surroundings(
+  snapshot: Snapshot,
+  selected?: Rocket,
+  setBy?: string,
+): (node: ProblemNode) => Surroundings {
+  const index = indexRockets(snapshot);
+  const known = new Map<string, Surroundings>();
+  return (node) => {
+    const held = known.get(node.coordinate);
+    if (held) return held;
+    const rockets = problemRockets(snapshot, node, index, selected, setBy);
+    const found = { ...rockets, repositories: problemRepositories(snapshot, node, rockets) };
+    known.set(node.coordinate, found);
+    return found;
+  };
 }
 
 /**

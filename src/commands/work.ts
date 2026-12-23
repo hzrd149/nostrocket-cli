@@ -1,6 +1,7 @@
 import { withDaemon } from "../context.ts";
 import { fields, output, short, table, time } from "../output.ts";
-import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, RepositorySource } from "../rpc/types.ts";
+import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, WorkContext, WorkRow } from "../rpc/types.ts";
+import { parseSince } from "../watch-cursor.ts";
 import { renderDetail } from "./problem.ts";
 import {
   ALL_HELP,
@@ -10,6 +11,7 @@ import {
   LIMIT_HELP,
   line,
   marks,
+  readable,
   readCommand,
   readParams,
   refLine,
@@ -19,6 +21,8 @@ import {
   rocketName,
   ROOT_HELP,
   scopeParams,
+  selectedParams,
+  sourceText,
   UNVOUCHED,
   whole,
 } from "./shared.ts";
@@ -68,6 +72,27 @@ export const discoverCommand = readCommand(
     })
   );
 
+/** One problem of `next --explain` or `--with-context`. */
+function renderWork(row: WorkRow, context: WorkContext | undefined): void {
+  line(`${short(row.id, 8)}  ${row.title}${marks(row)}`);
+  const say = (label: string, text: string | number | undefined) => text && line(`  ${label}: ${text}`);
+  if (row.rank) say(`rank ${row.rank.place}`, row.rank.note);
+  if (context) {
+    say("about", row.summary);
+    const titles = new Map(context.ancestors.map(({ id, title }) => [id, title]));
+    for (const id of row.above ?? []) say("below", `${id}  ${titles.get(id)}`);
+    for (const at of row.repositories ?? []) {
+      const { coordinate, from } = context.repositories[at];
+      say("code", `${coordinate} (from ${from.map(sourceText).join(", ")})`);
+    }
+    say("solutions", row.solutions);
+    say("comments", row.comments);
+    say("you are", row.you?.roles?.join(", "));
+    say("you may also", row.you?.allowed?.join(", "));
+  }
+  for (const { note } of row.notes ?? []) say("note", note);
+}
+
 function renderNext(list: NextList): void {
   if (list.here) {
     renderMatch(list.here);
@@ -78,18 +103,37 @@ function renderNext(list: NextList): void {
     renderClaims(list.yours);
     console.log("");
   }
-  table(
-    ["id", "rocket", "depth", "solutions", "comments", "title"],
-    list.problems.map((row) => [
-      short(row.id, 8),
-      rocketName(row.rocket ?? list.rocket),
-      row.depth,
-      row.solutions,
-      row.comments,
-      row.title + marks(row),
-    ]),
-  );
+  const { context } = list;
+  if (context) {
+    for (const { name, mission, why } of context.governing ?? []) {
+      line(`governed by: ${name}${mission ? `: ${mission}` : ""} (${why})`);
+    }
+    const { selected, you } = context;
+    if (selected?.note) line(`careful: ${selected.note}`);
+    line(`you may: ${you.allowed.join(", ") || "only read"}${you.roles ? ` (${you.roles.join(", ")})` : ""}`);
+  }
+  for (const { note } of list.notes ?? []) line(`all: ${note}`);
+  if (context || list.problems.some(({ rank }) => rank)) {
+    for (const row of list.problems) {
+      console.log("");
+      renderWork(row, context);
+    }
+    console.log("");
+  } else {table(
+      ["id", "rocket", "depth", "solutions", "comments", "title"],
+      list.problems.map((row) => [
+        short(row.id, 8),
+        rocketName(row.rocket ?? list.rocket),
+        row.depth,
+        row.solutions,
+        row.comments,
+        row.title + marks(row),
+      ]),
+    );}
   footer(list.problems.length, list);
+  if (list.filteredOut) {
+    line(`Left out by the filters, though they can be started: ${list.filteredOut}`);
+  }
   if (list.rfm) {
     line(
       `${list.rfm.total} rfm problems are left out, because a maintainer approves who does them; see them with: ` +
@@ -109,29 +153,32 @@ export const nextCommand = readCommand(
   .option("--here", "Only the project of the repository you are in; see `discover`.", {
     conflicts: ["rocket", "root", "all-trees"],
   })
+  .option("--search <words:string>", "Only problems whose title, summary or description has every word.")
+  .option("--has-repo", "Only problems for which `context` lists a repository.")
+  .option(
+    "--updated-since <when:string>",
+    "Only problems revised since 30d, 2w ago, a unix time or an ISO date. Comments and claims do not count.",
+    readable(parseSince),
+  )
+  .option("--explain", "Say why each ranks where it does, and what to know before you choose it.")
+  .option("--with-context", "Add what is above each, its code, what you may do, and what to know.")
   .option("--limit <count:integer>", LIMIT_HELP(10), whole)
-  .example("In a repository", "nostrocket next --here --json")
+  .example("In a repository", "nostrocket next --here --with-context --json")
+  .example("With code, on a subject", 'nostrocket next --has-repo --search "relay timeout"')
   .example("The best one to start", "nostrocket next --rocket Routstr --limit 1 --json")
   .action((options) =>
     withDaemon(options, async (rpc) => {
       const scope = options.here ? { here: await checkoutHere(options) } : scopeParams(options);
-      const params = { ...readParams(options), ...scope, limit: options.limit };
+      const { limit, search, hasRepo, updatedSince, explain, withContext } = options;
+      const filters = {
+        search,
+        hasRepo,
+        updatedSince: updatedSince === undefined ? undefined : parseSince(updatedSince),
+      };
+      const params = { ...readParams(options), ...scope, ...filters, explain, withContext, limit };
       output(options, await rpc.call("problem.next", params), renderNext);
     })
   );
-
-/** Who names a repository. */
-function sourceText(from: RepositorySource): string {
-  const doubt = "unverified" in from ? " [UNVERIFIED]" : "unvouched" in from ? ` ${UNVOUCHED}` : "";
-  switch (from.source) {
-    case "problem":
-      return `this problem${doubt}`;
-    case "ancestor":
-      return `${short(from.id, 8)} above it${doubt}`;
-    default:
-      return `rocket ${rocketName(from.rocket)}${doubt}`;
-  }
-}
 
 function renderContext(context: ProblemContext): void {
   const { problem, rocket, selected, you, ancestors: above } = context;
@@ -141,7 +188,7 @@ function renderContext(context: ProblemContext): void {
     ["can start", context.startable ? "yes" : "no"],
     ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
     [
-      "you asked for",
+      selected?.setBy ? `set by ${selected.setBy}` : "you asked for",
       selected && selected.relation !== "governs"
         ? `${selected.name}${selected.unvouched ? ` ${UNVOUCHED}` : ""}${
           selected.mission ? `: ${selected.mission}` : ""
@@ -149,6 +196,7 @@ function renderContext(context: ProblemContext): void {
         : undefined,
     ],
     ["careful", selected?.note],
+    ["no project", context.unselected],
     ...context.repositories.map(({ coordinate, from }): [string, string] => [
       "code",
       `${coordinate} (from ${from.map(sourceText).join(", ")})`,
@@ -196,13 +244,14 @@ export const contextCommand = readCommand(
   .option("--full", "Do not cut long text.")
   .option(
     "--rocket <rocket:string>",
-    "The rocket you work for: adds its code, and picks it when several claim the tree.",
+    "The rocket you work for (default: the project file's): adds its code. Named here, it is also picked when several " +
+      "claim the tree.",
   )
   .example("Before starting work", "nostrocket context 3f2a91c0 --json")
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {
-      const { full, rocket } = options;
-      output(options, await rpc.call("problem.context", { ...readParams(options), ref, full, rocket }), renderContext);
+      const params = { ...readParams(options), ref, full: options.full, ...selectedParams(options) };
+      output(options, await rpc.call("problem.context", params), renderContext);
     })
   );
 

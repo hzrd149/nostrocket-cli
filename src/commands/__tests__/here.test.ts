@@ -64,6 +64,19 @@ Deno.test("from an unfamiliar checkout to a problem, with nothing said about the
       counts.push(JSON.parse(out).total);
     }
     expect(counts).toEqual([1, 2, 0]);
+    // From a checkout to a problem that is understood, in two calls. The project file goes with both.
+    await Deno.writeTextFile(`${one}/.nostrocket.local.json`, JSON.stringify({ rocket: "One" }));
+    const wide = JSON.parse((await run(one, "next", "--here", "--with-context", "--explain", "--json")).out);
+    expect([wide.context.selected.setBy, wide.problems[0].rank.place, wide.problems[0].repositories])
+      .toEqual([".nostrocket.local.json", 1, [0]]);
+    const context = JSON.parse((await run(one, "context", wide.problems[0].id, "--json")).out);
+    expect(context.selected).toMatchObject({ name: "One", setBy: ".nostrocket.local.json" });
+    const text = (await run(one, "next", "--search", "leaf", "--has-repo", "--with-context", "--explain")).out;
+    expect(text).toContain("rank 1: nothing here ranks before it");
+    expect(text).toMatch(/below: aaaa0000 {2}Top/);
+    expect((await run(one, "next", "--search", "nothing")).out).toContain("they can be started: 1");
+    expect((await run(one, "next", "--updated-since", "soon")).code).toBe(2);
+    await Deno.remove(`${one}/.nostrocket.local.json`);
     const ambiguous = await run(several, "next", "--here", "--json");
     const { error } = JSON.parse(ambiguous.err);
     expect([ambiguous.code, ambiguous.out, error.code, error.details.length]).toEqual([1, "", "AMBIGUOUS", 2]);

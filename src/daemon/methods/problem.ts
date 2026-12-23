@@ -13,6 +13,7 @@ import {
   PROBLEM_STATUSES,
   type ProblemAction,
   type ProblemNode,
+  type Rocket,
   solutions,
   statusCounts,
   walkTree,
@@ -39,10 +40,11 @@ import {
 } from "../dto.ts";
 import type { ReadHandlers } from "../main.ts";
 import { onlyProject } from "../here.ts";
-import { indexRockets, problemRepositories, problemRockets } from "../ownership.ts";
+import { indexRockets, problemRockets, surroundings } from "../ownership.ts";
 import { parseKey, Reader, requireIdentity, type Scope } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
 import type { Snapshot } from "../view.ts";
+import { describeWork, nearest, searcher, workFilter } from "../work.ts";
 
 const LIST_LIMIT = 50;
 const NEXT_LIMIT = 10;
@@ -53,8 +55,6 @@ const CONTEXT_SOLUTIONS = 2;
 const CONTEXT_COMMENTS = 3;
 const CONTEXT_COMMENT_LENGTH = 600;
 const CONTEXT_CHILDREN = 15;
-/** The nearest ones; the top of the tree comes on top of that. */
-const CONTEXT_ANCESTORS = 10;
 const CONTEXT_CLAIMS = 5;
 const DETACHED = 50;
 
@@ -99,6 +99,26 @@ function shared<R extends ProblemRow>(snapshot: Snapshot, { rocket, top }: Scope
     root: problemId(tree.coordinate),
     problems: problems.map(({ rocket: _rocket, root: _root, ...row }) => row) as unknown as R[],
   };
+}
+
+/** The rocket `context` is asked about. One that only a project file names never keeps a problem from being read. */
+async function selectedRocket(
+  reader: Reader,
+  { rocket, setBy }: ScopeParams,
+): Promise<{ rocket?: Rocket; unselected?: string }> {
+  if (!rocket) return {};
+  if (setBy === undefined) return { rocket: (await reader.scope({ rocket })).rocket };
+  try {
+    return { rocket: await reader.rocket(rocket, { ask: false }) };
+  } catch (error) {
+    if (!(error instanceof CliError) || error.code === "INTERNAL") throw error;
+    const why = error.code === "AMBIGUOUS"
+      ? "names a rocket in a way that fits several"
+      : error.code === "BAD_REQUEST"
+      ? "names a rocket in a way that cannot be read"
+      : "names a rocket that is not known here";
+    return { unselected: `${setBy} ${why}.` };
+  }
 }
 
 /** Comments and solutions a reply can point at. */
@@ -152,19 +172,14 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
     },
 
     "problem.search": async (params, ctx) => {
-      const words = params.query.toLowerCase().split(/\s+/).filter(Boolean);
-      if (!words.length) throw new CliError("BAD_REQUEST", "Give at least one word to search for");
+      const search = searcher(params.query);
       const reader = await Reader.open(session.feed, params, ctx);
       const ranks = new Map<string, number>();
       return await list(reader, params, (top) =>
         inScope(reader.snapshot, top).filter((node) => {
-          const head = node.head ?? node.candidates[0] ?? node.revisions[0];
-          if (!head) return false;
-          const title = head.title.toLowerCase();
-          const text = `${title}\n${head.summary ?? ""}\n${head.description}`.toLowerCase();
-          if (!words.every((word) => text.includes(word))) return false;
-          ranks.set(node.coordinate, words.filter((word) => title.includes(word)).length);
-          return true;
+          const rank = search(node);
+          if (rank !== undefined) ranks.set(node.coordinate, rank);
+          return rank !== undefined;
         }), (a, b) => ranks.get(b.coordinate)! - ranks.get(a.coordinate)! || newestFirst(a, b));
     },
 
@@ -172,7 +187,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
       const status = checkStatuses(params.status);
       const limit = checkLimit(params.limit, 0);
       const reader = await Reader.open(session.feed, params, ctx);
-      const { rocket, top } = await reader.scope({ rocket: params.rocket, root: params.ref ?? params.root });
+      const { rocket, top } = await reader.scope({ ...params, root: params.ref ?? params.root });
       if (!top) {
         throw new CliError(
           "BAD_REQUEST",
@@ -280,14 +295,25 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
 
     "problem.next": async (params, ctx) => {
       const limit = checkLimit(params.limit, NEXT_LIMIT);
+      const passes = workFilter(params);
       const found = params.here && await onlyProject(session.feed, params, params.here, ctx);
       const reader = found?.reader ?? await Reader.open(session.feed, params, ctx);
-      const scope = await reader.scope(found?.scope ?? params);
+      const asked = found?.scope ?? params;
+      const scope = await reader.scope(asked);
       const { top } = scope;
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
       const key = me();
-      const { items, ...counts } = page(actionable(state, actions, now, top), limit);
+      const work = actionable(state, actions, now, top);
+      const around = surroundings(snapshot, scope.rocket, asked.setBy);
+      const matching = work.filter(({ node }) => passes(node, around));
+      const { items, ...counts } = page(matching, limit);
+      const { rows, ...described } = describeWork(snapshot, items, around, { ...params, now, me: key });
+      const { governing = [], selected } = described.context ?? {};
+      for (const coordinate of new Set([...governing, selected].map((rocket) => rocket?.coordinate))) {
+        const rocket = coordinate && state.rockets.get(coordinate);
+        if (rocket) session.feed.warnUnread(rocket, ctx);
+      }
       const within = inScope(snapshot, top);
       const inside = top ? new Set(within.map((node) => node.coordinate)) : undefined;
       const rfm = within.filter((node) => statusOf(node) === "rfm" && !node.deletion).length;
@@ -299,15 +325,9 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
       return {
         ...(found ? { here: found.match } : {}),
         ...counts,
-        ...shared(
-          snapshot,
-          scope,
-          items.map(({ node, depth, unvouched }) => ({
-            ...problemRow(snapshot, node, now),
-            depth,
-            ...(unvouched.length ? { unvouched: unvouched.length } : {}),
-          })),
-        ),
+        ...(work.length > matching.length ? { filteredOut: work.length - matching.length } : {}),
+        ...described,
+        ...shared(snapshot, scope, rows),
         ...(rfm
           ? {
             rfm: {
@@ -322,7 +342,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
 
     "problem.context": async (params, ctx) => {
       const reader = await Reader.open(session.feed, params, ctx);
-      const asked = params.rocket ? (await reader.scope({ rocket: params.rocket })).rocket : undefined;
+      const { rocket: asked, ...unselected } = await selectedRocket(reader, params);
       const node = await reader.problem(params.ref);
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
@@ -333,8 +353,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
           const { rocket: _rocket, root: _root, summary: _summary, ...row } = problemRow(snapshot, child, now);
           return row;
         });
-      const rockets = problemRockets(snapshot, node, indexRockets(snapshot), asked);
-      const { governing, selected, related } = rockets;
+      const { governing, selected, related, repositories } = surroundings(snapshot, asked, params.setBy)(node);
       for (const coordinate of new Set([governing?.coordinate, selected?.coordinate])) {
         const rocket = coordinate && state.rockets.get(coordinate);
         if (rocket) session.feed.warnUnread(rocket, ctx);
@@ -350,9 +369,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         parents,
         ...problem
       } = problemDetail(snapshot, node, now, { full: params.full, me: me() });
-      const near = page(above, CONTEXT_ANCESTORS);
-      const top = above.slice(CONTEXT_ANCESTORS).filter((item) => item.coordinate === node.root);
-      if (near.items.length + top.length === above.length) delete near.truncated;
+      const near = nearest(above);
       const shownAbove = new Set(above.map((item) => item.problemId));
       const lost = parents?.filter(({ id }) => !shownAbove.has(id)) ?? [];
       const uncut = blocking.length <= CONTEXT_CHILDREN && unvouched.length <= CONTEXT_CHILDREN;
@@ -361,7 +378,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         startable: startable(snapshot, node, now, me()),
         ancestors: {
           ...rest(near),
-          items: [...near.items, ...top].map((item) => ({
+          items: near.items.map((item) => ({
             ...problemRef(snapshot, item.coordinate),
             ...(node.parents.includes(item.coordinate) ? { parent: true as const } : {}),
           })),
@@ -375,8 +392,9 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         },
         ...(governing ? { rocket: governing } : {}),
         ...(selected ? { selected } : {}),
+        ...unselected,
         ...(related ? { related } : {}),
-        repositories: problemRepositories(snapshot, node, rockets),
+        repositories,
         ...pendingDto(snapshot, node, now, CONTEXT_CLAIMS),
         solutions: { ...rest(proposed), items: proposed.items.map((solution) => solutionDto(solution, params.full)) },
         comments: {

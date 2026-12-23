@@ -207,7 +207,7 @@ const WARNINGS: Record<string, string> = {
   "identity-altered": "A revision names another tree or first event than the owner's. That has no effect.",
   "future-revision": "A revision is dated in the future and has no effect yet.",
 };
-const warningText = (warning: ProblemWarning): string => WARNINGS[warning] ?? warning.replaceAll("-", " ");
+export const warningText = (warning: ProblemWarning): string => WARNINGS[warning] ?? warning.replaceAll("-", " ");
 
 export const references = (items: readonly Reference[]): ReferenceDto[] =>
   items.map(({ coordinate, relay }) => ({ coordinate, ...(relay ? { relay } : {}) }));

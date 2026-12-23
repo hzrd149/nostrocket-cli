@@ -49,6 +49,38 @@ nostrocket problem search relay timeout           # look before you report a new
 nostrocket watch --latest 20                      # what happened recently
 ```
 
+Narrow it down, and learn more about each problem without opening it:
+
+```sh
+nostrocket next --rocket Routstr --search "relay timeout" --updated-since 30d
+nostrocket next --rocket routstr-core --has-repo --explain
+nostrocket next --here --with-context --json
+```
+
+- `--search` finds what `problem search` finds. `--has-repo` keeps problems for which `context` would list a repository.
+  `--updated-since` goes by the last revision, `updatedAt`; comments and claims do not count. The filters add up, and the
+  order stays the same. `total` counts what matches, and `filteredOut` what could be started but does not match.
+- `--explain` adds `rank` to each problem: its `place`, and in `by` what puts it behind the one before it (`solutions`,
+  `depth`, `age` or `id`). It also adds `notes`.
+- `--with-context` adds a short form of what `context` says, and `notes`. What rows share is once in `context`: the
+  rockets, the `repositories`, the problems above (`ancestors`) and what you may do (`you`). A row points there, in `above`
+  by ID and in `repositories` by position from 0. No listed problem is claimed.
+
+`notes` say what to know before you choose. When there are several problems, notes that hold for all of them are above
+the list. A problem without a note has nothing known against it.
+
+| Code | Meaning |
+|---|---|
+| `no-signer`, `cannot-claim` | You cannot claim it, and why |
+| `added-by-outsider` | Nobody with a say over the tree added it, or a problem above it |
+| `no-repository`, `doubtful-repository` | No code is known, or only somebody unproven says where it is |
+| `solutions-waiting`, `solutions-declined` | Solutions were proposed, or a maintainer turned some down |
+| `claims-expired` | Somebody claimed it, and the 24 hours ran out |
+| `outsider-children` | Outsiders added problems below it, which do not split it |
+| `rockets-compete` | Several rockets have an equal right to the tree |
+| `stale` | Nothing was published about it for 90 days |
+| others, such as `genesis-not-held` | Something is missing or odd in its events |
+
 To find a project with work, start from the rockets:
 
 ```sh
@@ -64,6 +96,9 @@ At most one rocket governs a tree: if it lists editors, they decide who may revi
 it or one below it. `context` keeps them apart: `rocket` governs, `selected` is the one you named with `--rocket`, and
 `related` lists the rest. If the problem is not in the selected rocket's tree, `selected.inTree` is `false`. Naming a
 rocket never changes what you may do, unless several have an equal right to the tree: then it picks one.
+
+Without `--rocket`, `context` selects the rocket of the project file (see [Settings](#settings)) and `selected.setBy` names the file.
+A problem outside its tree is shown all the same. If the file's rocket is not known, `unselected` says so.
 
 Every entry of `repositories` says in `from` who names it: the `problem`, an `ancestor`, the `governing` rocket or the
 `selected` one. Those of related rockets are left out; name the rocket with `--rocket` to see them. **Anybody can publish
@@ -362,7 +397,8 @@ A `.nostrocket.json` in a project's directory sets defaults for commands run the
 ```
 
 It can set `rocket`, `root` (a problem to stay below) and `profile`, and nothing else. `--all-trees` ignores the rocket
-and root. Since the file may come with somebody else's repository, it never decides who signs. A profile chosen only by
+and root. Since the file may come with somebody else's repository, it never decides who signs, nor which of several
+rockets with an equal right to a tree speaks for it; neither does `--here`. Name one with `--rocket` for that. A profile chosen only by
 the file is good for reading; to publish or change the signer, name it with `--profile`. When a write takes its rocket
 from the file, a warning shows which one.
 

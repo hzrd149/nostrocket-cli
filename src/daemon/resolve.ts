@@ -183,6 +183,8 @@ export interface Scope {
 export interface ScopeOptions {
   rocket?: string;
   root?: string;
+  /** What chose these when nobody typed them. Then the rocket settles nothing between those that compete with it. */
+  setBy?: string;
 }
 
 /** Reads one snapshot and resolves references against it, fetching what is addressed exactly but not cached. */
@@ -237,13 +239,15 @@ export class Reader {
     );
   }
 
-  async rocket(input: string): Promise<Rocket> {
+  /** With `ask: false` no relay is asked for it, so none learns that somebody looks for it. */
+  async rocket(input: string, { ask = true } = {}): Promise<Rocket> {
     const ref = parse(input);
     if (ref.coordinate && !isRocketCoordinate(ref.coordinate)) {
       throw new CliError("BAD_REQUEST", `${input} is not a rocket; rockets have kind ${ROCKET_KIND}`, other(ref));
     }
     const [, owner, ...name] = ref.coordinate?.split(":") ?? [];
-    const found = await this.#lookup(() => matchRocket(this.snapshot, ref), ref, async () => {
+    const query = ask ? ref : { text: ref.text, relays: [] };
+    const found = await this.#lookup(() => matchRocket(this.snapshot, ref), query, async () => {
       if (owner) await this.feed.find({ kinds: [ROCKET_KIND], authors: [owner], "#d": [name.join(":")] }, ref.relays);
     });
     if (found) return found;
@@ -274,7 +278,7 @@ export class Reader {
   }
 
   /** The tree a command is limited to; without options, everything. */
-  async scope({ rocket, root }: ScopeOptions): Promise<Scope> {
+  async scope({ rocket, root, setBy }: ScopeOptions): Promise<Scope> {
     let scope: Scope = {};
     if (rocket) {
       const found = await this.rocket(rocket);
@@ -301,7 +305,7 @@ export class Reader {
             ));
         }
         const authority = this.snapshot.state.authorities.get(scope.top!);
-        if (authority?.competing.includes(found.coordinate)) {
+        if (setBy === undefined && authority?.competing.includes(found.coordinate)) {
           this.#choice = [scope.top!, found.coordinate];
           this.snapshot = this.choose(this.snapshot, this.now);
         }

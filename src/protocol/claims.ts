@@ -102,12 +102,16 @@ function headLineage(node: ProblemNode, status?: ProblemStatus): Set<string> {
 
 const byClaimOrder = (a: ProblemAction, b: ProblemAction) => a.createdAt - b.createdAt || compareText(a.id, b.id);
 
-/** Unexpired claims on the head's lineage, in winning order. For an `rfm` problem these are requests. */
-function liveClaims(node: ProblemNode, actions: ActionIndex, now: number): ProblemAction[] {
+const hasRunOut = (claim: ProblemAction, now: number) => claim.createdAt + CLAIM_SECONDS <= now;
+
+/** Claims on the head's lineage that `keep` lets through, in winning order. */
+function claimsOnHead(
+  node: ProblemNode,
+  actions: ActionIndex,
+  keep: (claim: ProblemAction) => boolean,
+): ProblemAction[] {
   if (!node.head) return [];
-  const claims = (actions.get(node.coordinate) ?? []).filter((action) =>
-    action.type === "claim" && action.createdAt + CLAIM_SECONDS > now && !isFuture(action.createdAt, now)
-  );
+  const claims = (actions.get(node.coordinate) ?? []).filter((action) => action.type === "claim" && keep(action));
   if (!claims.length) return [];
   const lineage = headLineage(node, node.head.status);
   return claims.filter((claim) => {
@@ -115,6 +119,14 @@ function liveClaims(node: ProblemNode, actions: ActionIndex, now: number): Probl
     return target !== undefined && lineage.has(target.id) && claim.createdAt >= target.createdAt;
   }).sort(byClaimOrder);
 }
+
+/** Unexpired claims on the head's lineage, in winning order. For an `rfm` problem these are requests. */
+const liveClaims = (node: ProblemNode, actions: ActionIndex, now: number): ProblemAction[] =>
+  claimsOnHead(node, actions, (claim) => !hasRunOut(claim, now) && !isFuture(claim.createdAt, now));
+
+/** Claims on the problem as it stands whose 24 hours are over, oldest first. */
+export const expiredClaims = (node: ProblemNode, actions: ActionIndex, now: number): ProblemAction[] =>
+  claimsOnHead(node, actions, (claim) => hasRunOut(claim, now));
 
 export interface EffectiveClaim {
   /** `acknowledged` is recorded by the head revision; `best-effort` rests on the claim event alone. */
@@ -354,19 +366,23 @@ export interface OpenChildren {
 }
 
 /**
- * Children that are neither closed nor deleted. Anyone can publish a problem under anyone else's, so one takes its
- * parent off the work list only if its owner, or the author of its current revision, may revise the parent.
+ * Whether a child counts as a part of its parent: anyone can publish a problem under anyone else's, so its owner, or
+ * the author of its current revision, has to be one who may revise the parent.
  */
+export function isVouchedChild(state: ProblemState, parent: ProblemNode, child: ProblemNode): boolean {
+  const { resolution, head, owner, candidates, coordinate } = child;
+  const proven = resolution.state === "unresolved" || resolution.verified;
+  const authors = [owner, ...(head ? [head] : candidates).map((revision) => revision.author)];
+  return proven && authors.some((key) => mayRevise(state, parent, key, coordinate));
+}
+
+/** Children that are neither closed nor deleted. Only a vouched one takes its parent off the work list. */
 export function openChildren(state: ProblemState, node: ProblemNode): OpenChildren {
   const result: OpenChildren = { blocking: [], unvouched: [] };
   for (const coordinate of node.children) {
     const child = state.problems.get(coordinate)!;
-    const { resolution, head } = child;
-    if (head?.status === "closed" || child.deletion) continue;
-    const proven = resolution.state === "unresolved" || resolution.verified;
-    const authors = [child.owner, ...(head ? [head] : child.candidates).map((revision) => revision.author)];
-    const vouched = proven && authors.some((key) => mayRevise(state, node, key, coordinate));
-    result[vouched ? "blocking" : "unvouched"].push(child);
+    if (child.head?.status === "closed" || child.deletion) continue;
+    result[isVouchedChild(state, node, child) ? "blocking" : "unvouched"].push(child);
   }
   return result;
 }
@@ -381,11 +397,29 @@ export interface ActionableProblem {
   unvouched: ProblemNode[];
 }
 
-/**
- * Problems anyone could start now, best first: a verified, open leaf below the root with no live claim.
- *
- * Ranking: problems without a proposed solution first, then deeper ones (more specific), then the oldest.
- */
+/** What the work list is ordered by, what counts most first. Below zero, `a` goes before `b`. */
+const RANKING = {
+  /** Those without a proposed solution first. */
+  solutions: (a: ActionableProblem, b: ActionableProblem) => Number(a.solutions > 0) - Number(b.solutions > 0),
+  /** The deeper, the more specific. */
+  depth: (a: ActionableProblem, b: ActionableProblem) => b.depth - a.depth,
+  /** The oldest first. */
+  age: (a: ActionableProblem, b: ActionableProblem) => (a.node.createdAt ?? 0) - (b.node.createdAt ?? 0),
+  id: (a: ActionableProblem, b: ActionableProblem) => compareText(a.node.coordinate, b.node.coordinate),
+};
+
+export type RankCriterion = keyof typeof RANKING;
+
+/** Which of two problems goes first on the work list, and the first criterion that tells them apart. */
+export function compareWork(a: ActionableProblem, b: ActionableProblem): { order: number; by: RankCriterion } {
+  for (const by of Object.keys(RANKING) as RankCriterion[]) {
+    const order = RANKING[by](a, b);
+    if (order) return { order, by };
+  }
+  return { order: 0, by: "id" };
+}
+
+/** Problems anyone could start now, best first: a verified, open leaf below the root with no live claim. */
 export function actionable(
   state: ProblemState,
   actions: ActionIndex,
@@ -407,8 +441,5 @@ export function actionable(
       found.set(node.coordinate, { node, depth, solutions: waitingSolutions(node, actions).length, unvouched });
     }
   }
-  return [...found.values()].sort((a, b) =>
-    Number(a.solutions > 0) - Number(b.solutions > 0) || b.depth - a.depth ||
-    (a.node.createdAt ?? 0) - (b.node.createdAt ?? 0) || compareText(a.node.coordinate, b.node.coordinate)
-  );
+  return [...found.values()].sort((a, b) => compareWork(a, b).order);
 }

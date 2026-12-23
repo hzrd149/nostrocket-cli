@@ -138,6 +138,10 @@ Deno.test("reads give what the CLI gives, and errors keep code, hint and details
 
   await same("next_problems", {}, ["next"]);
   await same("next_problems", { rocket: "Rocket", limit: 1 }, ["next", "--rocket", "Rocket", "--limit", "1"]);
+  const wide = ["next", "--search", "leaf", "--updated-since", "2020-01-01", "--explain", "--with-context"];
+  await same("next_problems", { search: "leaf", updated_since: "2020-01-01", context: true }, wide);
+  expect((await call("next_problems", { has_repo: true })).data).toMatchObject({ total: 0, filteredOut: 1 });
+  expect((await call("next_problems", { updated_since: "soon" })).data.error.code).toBe("BAD_REQUEST");
   // It goes by the server's directory, which is no repository here.
   const here = await call("next_problems", { here: true });
   expect([here.isError, here.data.error.code]).toEqual([true, "NOT_FOUND"]);
@@ -195,6 +199,10 @@ Deno.test("a project file's rocket is the default, and `everywhere` ignores it",
     (await call("list_problems", input)).data.problems.map(({ title }: { title: string }) => title).sort();
   expect(await titles({})).toEqual(["Leaf", "Top"]);
   expect(await titles({ everywhere: true })).toEqual(["Elsewhere", "Leaf", "Top"]);
+  const selected = async (input: Record<string, unknown>) => (await call("get_problem", input)).data.selected;
+  expect(await selected({ problem: "bbbb2" })).toMatchObject({ name: "Rocket", setBy: ".nostrocket.json" });
+  expect(await selected({ problem: "cccc3" })).toMatchObject({ inTree: false, setBy: ".nostrocket.json" });
+  expect((await selected({ problem: "bbbb2", rocket: "Rocket" })).setBy).toBeUndefined();
 });
 
 Deno.test("a project file chooses no signer, and its rocket is announced before a request", LOOSE, async () => {

@@ -28,6 +28,7 @@ import type {
   SignerStatus,
   SourceStatus,
   WatchParams,
+  WorkFilters,
   WriteOptions,
   WriteOutcome,
 } from "./types.ts";
@@ -101,9 +102,18 @@ export interface ProblemReadMethods {
   "problem.history": { params: OneParams; result: ProblemHistory };
   "problem.comments": { params: OneParams & { limit?: number }; result: CommentList };
   /** Problems that could be started now, best first. `here` takes the place of a scope. */
-  "problem.next": { params: ListParams & ScopeParams & { here?: Checkout }; result: NextList };
+  "problem.next": {
+    params: ListParams & ScopeParams & WorkFilters & {
+      here?: Checkout;
+      /** Say why each problem ranks where it does, and what to know before choosing it. */
+      explain?: boolean;
+      /** Add what is around each problem, in short. */
+      withContext?: boolean;
+    };
+    result: NextList;
+  };
   /** Everything needed to start on one problem. */
-  "problem.context": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemContext };
+  "problem.context": { params: OneParams & Pick<ScopeParams, "rocket" | "setBy">; result: ProblemContext };
   /** Claims of the current key, or of `key`. */
   "problem.claims": { params: ListParams & { key?: string; all?: boolean }; result: ClaimList };
 }

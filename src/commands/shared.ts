@@ -1,5 +1,6 @@
 /** Options and rendering the read commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
+import { basename } from "@std/path";
 import { loadProject, project } from "../context.ts";
 import { short, shortNpub, time } from "../output.ts";
 import { cleanLine, cleanText } from "../redact.ts";
@@ -12,6 +13,7 @@ import type {
   ProblemRow,
   ReadOptions,
   RelatedRocket,
+  RepositorySource,
   SolutionDto,
 } from "../rpc/types.ts";
 
@@ -30,10 +32,18 @@ export const readParams = (options: ReadOptions): ReadOptions => ({
 
 /** `--rocket` and `--root`, else the project file's, unless `--all-trees`. A given option replaces both defaults. */
 export function scopeParams(options: { rocket?: string; root?: string; allTrees?: boolean }) {
-  const { rocket, root } = options.rocket !== undefined || options.root !== undefined || options.allTrees
-    ? options
-    : project(options);
-  return { rocket, root };
+  if (options.rocket !== undefined || options.root !== undefined || options.allTrees) {
+    return { rocket: options.rocket, root: options.root };
+  }
+  const { rocket, root } = loadProject(options);
+  const file = (rocket ?? root)?.file;
+  return { rocket: rocket?.value, root: root?.value, ...(file === undefined ? {} : { setBy: basename(file) }) };
+}
+
+/** For `context`: `--rocket`, else the project file's, and that it is. */
+export function selectedParams(options: { rocket?: string }) {
+  const { rocket, setBy } = scopeParams({ ...options, root: undefined, allTrees: undefined });
+  return rocket === undefined ? {} : { rocket, setBy };
 }
 
 /** What the working directory says about its project. Loaded on demand, as few commands need it. */
@@ -110,6 +120,19 @@ export const relationText = ({ relation, problem }: Pick<RelatedRocket, "relatio
   (problem && (relation === "encloses" || relation === "nested") ? ` (${short(problem, 8)})` : "");
 
 export const UNVOUCHED = "[UNVOUCHED]";
+
+/** Who names a repository. */
+export function sourceText(from: RepositorySource): string {
+  const doubt = "unverified" in from ? " [UNVERIFIED]" : "unvouched" in from ? ` ${UNVOUCHED}` : "";
+  switch (from.source) {
+    case "problem":
+      return `this problem${doubt}`;
+    case "ancestor":
+      return `${short(from.id, 8)} above it${doubt}`;
+    default:
+      return `rocket ${rocketName(from.rocket)}${doubt}`;
+  }
+}
 
 /** The other rockets around a problem. Strangers' ones are marked, because anybody can publish one. */
 export function relatedRockets(related: (Listing & { items: RelatedRocket[] }) | undefined): void {

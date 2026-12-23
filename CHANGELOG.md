@@ -14,6 +14,12 @@
 - Commands start a background daemon when needed and share its relay connections and event cache.
 - Run `nostrocket discover --here` in a repository to find the rockets and problems that belong to it.
 - Run `nostrocket next --here` in a repository to list only the problems of its project.
+- `next` takes `--search`, `--has-repo` and `--updated-since`, and says how many problems the filters left out.
+- `next --explain` says why each problem ranks where it does and what to know before you choose it.
+- `next --with-context` adds the problems above each one, its code and what you may do, in one short answer.
+- `context` uses the rocket in `.nostrocket.json` when you name none, and says so.
+- A rocket that comes from `.nostrocket.json` or `--here` no longer decides between rockets with an equal right to a tree.
+- The MCP tool `next_problems` takes the same filters, and `context` for what is around each problem.
 - The MCP tool `next_problems` takes `here` for the project of the repository the agent works in.
 - Pass `--json` for stable, machine-readable output.
 - The JSON and MCP results of reads have a `freshness` field that says whether they are complete and which relays did not answer.

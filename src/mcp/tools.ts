@@ -5,7 +5,7 @@
 // @ts-types="@modelcontextprotocol/sdk/types"
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { checkoutHere, rocketParam, scopeParams } from "../commands/shared.ts";
+import { checkoutHere, rocketParam, scopeParams, selectedParams } from "../commands/shared.ts";
 import { globals } from "../context.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
 import { type Effect, EFFECTS } from "../rpc/effects.ts";
@@ -76,7 +76,7 @@ function tool<S extends z.ZodRawShape, M extends MethodName>(
   };
 }
 
-const problem = z.string().describe("ID prefix (4+ characters), coordinate, naddr or exact title");
+const problem = z.string().describe("ID prefix (4+ hex), coordinate, naddr or exact title");
 const rocket = z.string().describe("Name, coordinate or naddr").optional();
 const root = z.string().describe("Only at or below this problem").optional();
 const everywhere = z.boolean().describe("Ignore the project's default rocket").optional();
@@ -85,8 +85,8 @@ const full = z.boolean().describe("Do not cut long text").optional();
 const limit = (fallback: number) => z.int().min(0).describe(`Default ${fallback}; 0 for all`).optional();
 const summaries = z.boolean().describe("Add each problem's summary").optional();
 const status = z.array(z.enum([...PROBLEM_STATUSES, "unresolved"])).optional();
-const dry_run = z.boolean().describe("Return the unsigned event; publish nothing").optional();
-const expect = z.string().describe("Revision ID you read; CONFLICT if it is no longer current").optional();
+const dry_run = z.boolean().describe("Only return the unsigned event").optional();
+const expect = z.string().describe("Revision ID you read; CONFLICT if no longer current").optional();
 const text = z.string();
 const description = z.string().describe("Paragraphs of up to 560 characters, split by blank lines").optional();
 const title = z.string().describe("Up to 140 characters");
@@ -100,7 +100,7 @@ const shorten = (content: string) =>
 const scope = (
   input: { rocket?: string; root?: string; everywhere?: boolean },
   { options }: CallContext,
-): { rocket?: string; root?: string } => scopeParams({ ...globals(options), ...input, allTrees: input.everywhere });
+): ReturnType<typeof scopeParams> => scopeParams({ ...globals(options), ...input, allTrees: input.everywhere });
 
 const defaultRocket = (input: { rocket?: string; everywhere?: boolean }, { options }: CallContext) =>
   input.everywhere ? input.rocket : rocketParam({ ...globals(options), rocket: input.rocket });
@@ -127,25 +127,30 @@ const TOOLS: Tool[] = [
   tool({
     name: "next_problems",
     description:
-      "Problems that can be started now, and your own running claims (`yours`): finish those first. Order: without a " +
-      "proposed solution, then deepest in the tree, then oldest. `rfm` counts those left out because a maintainer has " +
-      "to approve who does them.",
+      "Problems that can be started now, best first: no solution proposed, then deepest in the tree, then oldest. Finish " +
+      "your own running claims (`yours`) first. `rfm` counts those left out: a maintainer approves who does them.",
     methods: ["problem.next"],
     input: {
       rocket,
       root,
       everywhere,
-      here: z.boolean().describe("Only the project of the repository you are in").optional(),
+      here: z.boolean().describe("Only this repository's project").optional(),
+      search: z.string().describe("Words that must all occur").optional(),
+      has_repo: z.boolean().describe("Only those whose code is known").optional(),
+      updated_since: z.string().describe("Revised since: 30d ago or an ISO date").optional(),
+      context: z.boolean().describe("Add rank, ancestors, code, what you may do and what to know").optional(),
       limit: limit(10),
       refresh,
     },
     run: async (input, ctx) => {
-      const { here, limit, refresh } = input;
-      if (!here) return ctx.call("problem.next", { ...scope(input, ctx), limit, refresh });
+      const { here, search, has_repo: hasRepo, updated_since: since, context, limit, refresh } = input;
+      const updatedSince = since === undefined ? undefined : parseSince(since);
+      const params = { search, hasRepo, updatedSince, explain: context, withContext: context, limit, refresh };
+      if (!here) return ctx.call("problem.next", { ...scope(input, ctx), ...params });
       if (input.rocket !== undefined || input.root !== undefined || input.everywhere) {
         throw new CliError("BAD_REQUEST", "Give here, or rocket, root or everywhere, not both");
       }
-      return ctx.call("problem.next", { here: await checkoutHere(globals(ctx.options)), limit, refresh });
+      return ctx.call("problem.next", { here: await checkoutHere(globals(ctx.options)), ...params });
     },
   }),
   tool({
@@ -157,7 +162,7 @@ const TOOLS: Tool[] = [
       status,
       parent: z.string().describe("Only direct children of this problem").optional(),
       mine: z.boolean().describe("Only those you own, may revise or claimed").optional(),
-      review: z.boolean().describe("Only what a maintainer has to decide: claims on rfm problems, proposed solutions")
+      review: z.boolean().describe("Only what a maintainer has to decide: rfm claims, proposed solutions")
         .optional(),
       rocket,
       root,
@@ -190,7 +195,8 @@ const TOOLS: Tool[] = [
       "solutions and comments (problem_log has the rest), and what you may do (`you`).",
     methods: ["problem.context"],
     input: { problem, rocket, full, refresh },
-    run: ({ problem: ref, ...rest }, ctx) => ctx.call("problem.context", { ref, ...rest }),
+    run: ({ problem: ref, rocket, full, refresh }, ctx) =>
+      ctx.call("problem.context", { ref, ...selectedParams({ ...globals(ctx.options), rocket }), full, refresh }),
   }),
   tool({
     name: "problem_log",
@@ -289,11 +295,10 @@ const TOOLS: Tool[] = [
   tool({
     name: "wait_for_events",
     description: "Wait until something happens, such as a claim being acknowledged or a new comment. Returns at once " +
-      "when there is something since the cursor, or empty after the timeout; incomplete then means that relays or " +
-      "the daemon could not be reached, so something may have happened. Pass the returned cursor to go on " +
-      "without gaps; after a restart of this server some events may repeat, so go by their id. With latest it does " +
-      "not wait: it tells what changed recently. What happened before the start is not reported, so check " +
-      "get_problem first. Your own actions are left out.",
+      "when there is something since the cursor, or empty after the timeout; incomplete: relays or the daemon could not be " +
+      "reached, so something may have happened. Pass the returned cursor to go on without gaps; after a restart of this " +
+      "server events may repeat: go by their id. With latest it tells what changed recently and does not wait. Nothing from " +
+      "before the start is reported: check get_problem first. Your own actions are left out.",
     methods: ["watch"],
     input: {
       cursor: z.string().optional(),
@@ -417,15 +422,14 @@ const TOOLS: Tool[] = [
   tool({
     name: "set_problem_status",
     description:
-      "Move a problem to another status. `you.statuses` of get_problem has the possible ones. To acknowledge a " +
-      "claim or accept a solution use review_problem. To decline a solution, set patched with it. Then " +
-      "acknowledge_claim of review_problem keeps the claim it interrupted, while open ends that claim and lets anyone " +
-      "claim. Comment why.",
+      "Move a problem to another status; `you.statuses` of get_problem has the possible ones. review_problem acknowledges " +
+      "claims and accepts solutions. To decline a solution, set patched with it; then acknowledge_claim of review_problem " +
+      "keeps the claim it interrupted, while open ends that claim and lets anyone claim. Comment why.",
     methods: ["problem.status"],
     input: {
       problem,
       status: z.enum(["draft", "rfm", "big", "children", "open", "claimed", "patched", "closed"])
-        .describe("claimed: only from patched, to give the problem back to whoever held it"),
+        .describe("claimed: only from patched, to give it back to who held it"),
       solution: z.string().describe("With patched: ID of the solution (default: the only one)").optional(),
       expect,
       dry_run,
@@ -437,10 +441,9 @@ const TOOLS: Tool[] = [
   tool({
     name: "review_problem",
     description:
-      "As a maintainer: acknowledge a claim, so the claimant may start, or accept a solution, which closes the problem. " +
-      "On a patched problem acknowledging declines the recorded solution and gives the problem back to its claimant; name the " +
-      "claim in `event`. " +
-      "Check the proof first.",
+      "As a maintainer: acknowledge a claim, so the claimant may start, or accept a solution, which closes the problem: " +
+      "check the proof first. On a patched problem acknowledging declines the recorded solution and gives the problem back " +
+      "to its claimant; name the claim in `event`.",
     methods: ["problem.ackClaim", "problem.accept"],
     input: {
       problem,
