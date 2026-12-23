@@ -1,4 +1,5 @@
 import { expect } from "@std/expect";
+import { dirname } from "@std/path";
 import { resolvePaths } from "../paths.ts";
 
 const MAIN = new URL("../../main.ts", import.meta.url).href;
@@ -16,7 +17,8 @@ export class Cli implements AsyncDisposable {
   spawn(args: string[], { env = {}, cwd }: { env?: Record<string, string>; cwd?: string } = {}): Deno.ChildProcess {
     return new Deno.Command(Deno.execPath(), {
       args: ["run", "-A", "--config", CONFIG, MAIN, ...args],
-      cwd,
+      // Not the checkout: a developer's own .nostrocket.local.json there would choose the rocket.
+      cwd: cwd ?? dirname(this.home),
       env: {
         NOSTROCKET_HOME: this.home,
         NOSTROCKET_KEY: "",
