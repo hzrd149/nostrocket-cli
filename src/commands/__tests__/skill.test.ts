@@ -78,8 +78,6 @@ Deno.test("every command, flag, status and error code in the skill exists", asyn
   // Whoever adds a code decides here whether agents need to know about it.
   expect(Object.keys(CODES).filter((code) => !codes.includes(code))).toEqual([
     "UNKNOWN_METHOD",
-    // Its hint says what to do.
-    "ROCKET_HAS_NO_TREE",
     "SIGNER_EXISTS",
     "INTERNAL",
   ]);

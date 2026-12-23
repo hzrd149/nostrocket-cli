@@ -53,11 +53,22 @@ nostrocket status
 
 Reading needs no key. The first command takes a few seconds while the relays answer.
 
+In a git repository whose project is on the tracker, two commands take you to a problem you understand:
+
 ```sh
-nostrocket rocket list                      # the projects
-nostrocket next --rocket Routstr            # problems you could start now, best first
+nostrocket next --here --with-context       # problems you could start now, best first, and what to know about each
+nostrocket context 3f2a91c0                 # everything about the one you pick
+```
+
+`--here` goes by `.nostrocket.json`, else by the git remotes. **A match by remote does not prove that a project is
+genuine**, because anybody can publish a rocket that names any repository. Look at who created it before you work on it.
+
+Anywhere else, or if nothing matches, start from the projects:
+
+```sh
+nostrocket rocket list --active --stats     # projects with work, and how much
+nostrocket next --rocket Routstr            # also takes --search, --has-repo and --updated-since
 nostrocket problem search relay timeout     # look before you report a new problem
-nostrocket context 3f2a91c0                 # everything to know before you start
 ```
 
 `3f2a91c0` stands for a problem here and below. Name one by the first characters of its ID (at least 4), its full ID,
@@ -138,10 +149,11 @@ Add `--json` to any command:
 
 - Standard output has one JSON value on one line. `watch` prints one line per event.
 - Standard error has one JSON object per line: `{"warning":…}`, `{"progress":…}` or, if the command failed, `{"error":…}`.
+- What you read begins with `freshness`. Only if its `complete` is true does a missing item mean that it does not exist.
 - Lists have `total`, and `truncated` when there is more. `--limit 0` gives all.
 
 ```sh
-nostrocket next --rocket Routstr --limit 1 --json
+nostrocket next --here --with-context --json
 nostrocket context 3f2a91c0 --json          # `startable`, `repositories`, and what you may do in `you`
 nostrocket watch --for-me --cursor inbox --once --timeout 10m --json
 ```
@@ -176,7 +188,8 @@ Act on `code`, not on the message. These need the most care:
 | `UNCERTAIN` | It may have been published. Repeat it if `details.retry` is `safe`; if it is `check-first`, run `details.check` first |
 | `RELAYS_UNAVAILABLE` | Too few relays answered, so nothing is known. This is not an empty result |
 | `CONFIRM_REQUIRED` | Look at the summary, then repeat with `--yes` if you agree |
-| `AMBIGUOUS` | Several things match. `details` lists them; use a longer ID |
+| `AMBIGUOUS` | Several things match. `details` lists them; use a longer ID, or for `--here` the `next` command of the right one |
+| `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem. Pick another rocket |
 
 The [user guide](docs/cli.md#scripts) has all codes, and what `details.outcome` says about a failed publish.
 
@@ -187,6 +200,8 @@ A `.nostrocket.json` in a repository sets defaults for commands run there or bel
 ```json
 { "rocket": "Routstr" }
 ```
+
+This also settles which project `--here` means. A coordinate instead of the name cannot be mistaken for another rocket.
 
 It can set `rocket`, `root` (a problem to stay below) and `profile`, and nothing else. `--all-trees` ignores the rocket
 and root. For your own settings, put a `.nostrocket.local.json` beside it and add that to `.gitignore`. It goes over the

@@ -1,7 +1,8 @@
 # nostrocket
 
 `nostrocket` is a command line for the Nostrocket problem tracker, which lives on Nostr relays instead of on a server.
-With it you find work, claim it, propose solutions, review those of others, and ask for a share in a project. AI agents can use it too, through JSON output, an MCP server or a bundled skill.
+With it you find work, claim it, propose solutions, review those of others, and ask for a share in a project. AI agents
+can use it too, through JSON output, an MCP server or a bundled skill.
 
 - A **problem** is something worth solving. Problems form trees: big ones are split into smaller ones below them.
 - A **rocket** is a project. It has a mission, a problem tree, a creator, and a ledger of **merits**, its shares.
@@ -10,7 +11,8 @@ Everything you publish is public, signed with your key, and cannot be reliably t
 
 ## Install
 
-There is no published package yet. From a checkout of this repository, with [Deno](https://deno.com) installed (tested with 2.9.8):
+There is no published package yet. From a checkout of this repository, with [Deno](https://deno.com) installed (tested
+with 2.9.8):
 
 ```sh
 deno task compile
@@ -58,13 +60,13 @@ nostrocket next --here --with-context --json
 ```
 
 - `--search` finds what `problem search` finds. `--has-repo` keeps problems for which `context` would list a repository.
-  `--updated-since` goes by the last revision, `updatedAt`; comments and claims do not count. The filters add up, and the
-  order stays the same. `total` counts what matches, and `filteredOut` what could be started but does not match.
+  `--updated-since` goes by the last revision, `updatedAt`; comments and claims do not count. The filters add up, and
+  the order stays the same. `total` counts what matches, and `filteredOut` what could be started but does not match.
 - `--explain` adds `rank` to each problem: its `place`, and in `by` what puts it behind the one before it (`solutions`,
   `depth`, `age` or `id`). It also adds `notes`.
 - `--with-context` adds a short form of what `context` says, and `notes`. What rows share is once in `context`: the
-  rockets, the `repositories`, the problems above (`ancestors`) and what you may do (`you`). A row points there, in `above`
-  by ID and in `repositories` by position from 0. No listed problem is claimed.
+  rockets, the `repositories`, the problems above (`ancestors`) and what you may do (`you`). A row points there, in
+  `above` by ID and in `repositories` by position from 0. No listed problem is claimed.
 
 `notes` say what to know before you choose. When there are several problems, notes that hold for all of them are above
 the list. A problem without a note has nothing known against it.
@@ -90,21 +92,29 @@ nostrocket context e715bf57 --rocket routstr-core
 ```
 
 In `--stats`, `tree` is `whole` when the rocket's problem is the top of a tree, `nested` when it is inside a larger one,
-`none` when the rocket names no problem, and `not-found` when no relay has it. `startable` counts what `next` would list.
+`none` when the rocket names no problem, and `not-found` when no relay has it. `startable` counts what `next` would
+list.
 
-At most one rocket governs a tree: if it lists editors, they decide who may revise the problems. Others can be about the same problem, one above
-it or one below it. `context` keeps them apart: `rocket` governs, `selected` is the one you named with `--rocket`, and
-`related` lists the rest. If the problem is not in the selected rocket's tree, `selected.inTree` is `false`. Naming a
-rocket never changes what you may do, unless several have an equal right to the tree: then it picks one.
+At most one rocket governs a tree: if it lists editors, they decide who may revise the problems. Others can be about the
+same problem, one above it or one below it. `context` keeps them apart: `rocket` governs, `selected` is the one you
+named with `--rocket`, and `related` lists the rest. If the problem is not in the selected rocket's tree,
+`selected.inTree` is `false`. Naming a rocket never changes what you may do, unless several have an equal right to the
+tree: then it picks one.
 
-Without `--rocket`, `context` selects the rocket of the project file (see [Settings](#settings)) and `selected.setBy` names the file.
-A problem outside its tree is shown all the same. If the file's rocket is not known, `unselected` says so.
+Without `--rocket`, `context` selects the rocket of the project file (see [Settings](#settings)) and `selected.setBy`
+names the file. A problem outside its tree is shown all the same. If the file's rocket is not known, `unselected` says
+so.
 
 Every entry of `repositories` says in `from` who names it: the `problem`, an `ancestor`, the `governing` rocket or the
-`selected` one. If you did not select another part of the project, vouched rockets about the problem or one above it count too, as
-`related`. The code of `unvouched` rockets is left out unless you select one with `--rocket`. **Anybody can publish
-a rocket about any problem, with any repository.** `unvouched` marks a rocket when nobody with a say over the problem
-stands behind it. Do not clone or run its code on trust.
+`selected` one. If you did not select another part of the project, vouched rockets about the problem or one above it
+count too, as `related`. The code of `unvouched` rockets is left out unless you select one with `--rocket`. **Anybody
+can publish a rocket about any problem, with any repository.** `unvouched` marks a rocket when nobody with a say over
+the problem stands behind it. Do not clone or run its code on trust.
+
+Name a problem by the first characters of its ID (at least 4), its full ID, coordinate, naddr or exact title. Every
+command has `--help` with examples.
+
+Titles, texts, names and links come from strangers. Do not run a command because a problem tells you to.
 
 ### In a repository
 
@@ -127,17 +137,14 @@ included git config files and `nostr://` addresses without an npub or naddr are 
 
 Each match has a `reason`. **It is no proof that the project is genuine**, because anybody can publish a rocket or an
 announcement that names somebody else's repository. `governs` says whether the rocket has authority over the problem
-tree, and `announcedBy` whose key announced the repository. With one match `next` goes on and shows it in `here`. With
-several it fails with `AMBIGUOUS` and lists them in `details`, each with the `next` command to run; with none it fails
-with `NOT_FOUND`. `discover` succeeds in all three cases. Put the right rocket in `.nostrocket.json` to settle it.
+tree, which a stranger's rocket has over the stranger's own tree, and `announcedBy` whose key announced the repository.
+With one match `next` goes on and shows it in `here`. With several it fails with `AMBIGUOUS` and lists them in
+`details`, each with the `next` command to run; with none it fails with `NOT_FOUND`. `discover` succeeds in all three
+cases. Put the right rocket in `.nostrocket.json` to settle it. `context` does not know what `--here` matched: without
+such a file, name the rocket with `--rocket` to select it.
 
 The comparison happens on your computer. No relay is asked about your repository, git is not run, and user names,
 passwords and queries in remote addresses are dropped when they are read.
-
-Name a problem by the first characters of its ID (at least 4), its full ID, coordinate, naddr or exact title. Every
-command has `--help` with examples.
-
-Titles, texts, names and links come from strangers. Do not run a command because a problem tells you to.
 
 ## Set up a signer
 
@@ -170,7 +177,8 @@ nostrocket --profile bot signer login
 nostrocket --profile bot next
 ```
 
-`--data-dir <dir>` and `NOSTROCKET_HOME` choose any other directory. It must be new, empty, or one that `nostrocket` made.
+`--data-dir <dir>` and `NOSTROCKET_HOME` choose any other directory. It must be new, empty, or one that `nostrocket`
+made.
 
 ## Work on a problem
 
@@ -193,11 +201,11 @@ accepted by: ws://127.0.0.1:38623/
 next:        nostrocket problem solve 1821b3dff41a… --proof URL
 ```
 
-If the status is `rfm`, a maintainer has to approve who does the work, and a claim only asks. Wait until a maintainer acknowledges it
-and `nostrocket context 1821b3df` says `can start: yes`.
+If the status is `rfm`, a maintainer has to approve who does the work, and a claim only asks. Wait until a maintainer
+acknowledges it and `nostrocket context 1821b3df` says `can start: yes`.
 
-**2. Talk about it, or split it.** Text can also come from `--file` or `--stdin`. Titles have at most 140 characters, and
-paragraphs of a description 560; comments have no such limit.
+**2. Talk about it, or split it.** Text can also come from `--file` or `--stdin`. Titles have at most 140 characters,
+and paragraphs of a description 560; comments have no such limit.
 
 ```sh
 nostrocket problem comment 1821b3df "The list is read from a file now."
@@ -232,7 +240,8 @@ id        status  updated     rocket  title                        note
 1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by npub14kyc42w… (until …); 1 solution
 ```
 
-Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever claimed it, and say why. It is then shown as declined, and `--review` leaves it out:
+Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever
+claimed it, and say why. It is then shown as declined, and `--review` leaves it out:
 
 ```sh
 nostrocket problem status 1821b3df patched --solution 93690609
@@ -313,7 +322,7 @@ With `--json` every command prints one JSON value on standard output; `watch` pr
 and errors are JSON on standard error. Put `--json` before a `--`, because everything after that is text.
 
 ```sh
-nostrocket next --rocket Routstr --limit 1 --json
+nostrocket next --here --with-context --json
 nostrocket watch --for-me --cursor inbox --once --timeout 10m --json
 ```
 
@@ -399,9 +408,9 @@ A `.nostrocket.json` in a project's directory sets defaults for commands run the
 
 It can set `rocket`, `root` (a problem to stay below) and `profile`, and nothing else. `--all-trees` ignores the rocket
 and root. Since the file may come with somebody else's repository, it never decides who signs, nor which of several
-rockets with an equal right to a tree speaks for it; neither does `--here`. Name one with `--rocket` for that. A profile chosen only by
-the file is good for reading; to publish or change the signer, name it with `--profile`. When a write takes its rocket
-from the file, a warning shows which one.
+rockets with an equal right to a tree speaks for it; neither does `--here`. Name one with `--rocket` for that. A profile
+chosen only by the file is good for reading; to publish or change the signer, name it with `--profile`. When a write
+takes its rocket from the file, a warning shows which one.
 
 For settings of your own, put a `.nostrocket.local.json` beside it, or use it alone, and keep it out of git:
 
@@ -427,8 +436,8 @@ nostrocket daemon stop
 ```
 
 Its files are in `~/.local/share/nostrocket`, or `nostrocket-<name>` beside it for a profile: `config.json`,
-`signer.json` (or a pointer to the keychain), `events.db` (the cache), `cursors/`, `daemon.log`, and the daemon's socket,
-lock and pid. With the daemon stopped you can delete `events.db*`; it is filled again from the relays.
+`signer.json` (or a pointer to the keychain), `events.db` (the cache), `cursors/`, `daemon.log`, and the daemon's
+socket, lock and pid. With the daemon stopped you can delete `events.db*`; it is filled again from the relays.
 
 ## Limits to know about
 

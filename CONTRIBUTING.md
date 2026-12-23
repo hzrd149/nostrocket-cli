@@ -61,7 +61,7 @@ MCP server   ─┘
 | `src/daemon/methods/` | The handlers behind the RPC methods |
 | `src/protocol/` | Pure functions: events in, data or unsigned templates out. The clock comes in as a parameter |
 | `src/secrets/` | Where the signer is stored |
-| `src/testing/` | The in-process relay, throwaway keys, and homes for tests. Not published |
+| `src/testing/` | The in-process relay, throwaway keys, homes, and the checker of commands in texts. Not published |
 | `skills/`, `docs/cli.md` | What agents and people read |
 
 If you wonder who may do something, or which revision is the current one, the answer belongs in `src/protocol/`, and the
@@ -74,17 +74,19 @@ passing.
 
 1. **Protocol**, if there is a new rule or event: a pure function in `src/protocol/`, exported from `mod.ts`. For
    comments that is `buildWorkflowEvent` in `build.ts`.
-2. **Method:** declare its params and result in the interface of its group in `src/rpc/methods.ts`, and new result types in
-   `src/rpc/types.ts`. Params of a write extend `WriteOptions`, so that it has a dry run. Add `ConfirmOptions` if it
-   needs `--yes`.
+2. **Method:** declare its params and result in the interface of its group in `src/rpc/methods.ts`, and new result types
+   in `src/rpc/types.ts`. Params of a read extend `ReadOptions`, and its result gets `freshness` by itself: do not
+   declare it. Params of a write extend `WriteOptions`, so that it has a dry run. Add `ConfirmOptions` if it needs
+   `--yes`.
 3. **Effect:** add it to `EFFECTS` in `src/rpc/effects.ts`. `none` reads, `settings` changes the signer or settings, and
    `signs(…)` publishes. For a write, say whether repeating it is `safe` or `check-first`, and which command shows if it
    arrived. The client uses this to refuse the wrong signer, and MCP to tell reads from writes.
 4. **Contract:** add it to the list in `src/rpc/__tests__/contract.test.ts`. `deno task check` fails until steps 3 and 4
    are done; that test fails until step 5 is.
 5. **Handler:** add it to the group in `src/daemon/methods/`. A new group also goes into `index.ts`, inside `writing(…)`
-   if it publishes. Reads use `Reader` from `src/daemon/resolve.ts`. Writes go through `Write` in `write.ts`, which asks
-   the relays, does the dry run, asks for confirmation, signs and publishes. Do not sign or publish around it.
+   if it publishes. Reads belong in a table of type `ReadHandlers`, which `index.ts` passes through `reading(…)` to add
+   `freshness`, and use `Reader` from `src/daemon/resolve.ts`. Writes go through `Write` in `write.ts`, which asks the
+   relays, does the dry run, asks for confirmation, signs and publishes. Do not sign or publish around it.
 6. **Command:** build it in `src/commands/` with `readCommand` (`shared.ts`) or `writeCommand` and `runWrite`
    (`write-shared.ts`), and register it in its group or in `main.ts`. Print through `output`, so that `--json` works. Clean
    relay text with `line`, `block`, `fields` or `table`. Every write needs a description and an example in its help.
@@ -92,7 +94,7 @@ passing.
    conversation pays for the list, and a test limits its size. If the daemon suggests your command in `next`, `check` or a
    hint, teach `src/mcp/terms.ts` to say it as a tool call.
 8. **Tests, docs, changelog:** see below. Update `docs/cli.md` and `skills/nostrocket/SKILL.md` if users or agents should
-   know about it. Tests check that the commands in both exist.
+   know about it. Tests check that the commands in both exist, with `src/testing/commands.ts`.
 
 A new error code goes into `src/rpc/errors.ts`, the skill and the user guide. Throw `CliError` with a stable code and a
 hint that says what to do next.
