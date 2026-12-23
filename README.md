@@ -30,10 +30,17 @@ curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/ins
 `nostrocket update` installs later releases over an executable, also one you compiled; `--check` only looks. Run
 `nostrocket daemon restart` afterwards.
 
-**With [Deno](https://deno.com)** (tested with 2.9.8), from JSR:
+**Global install with [Deno](https://deno.com)** (tested with 2.9.8), from JSR:
 
 ```sh
 deno install --global --name nostrocket -RWENS --allow-run jsr:@hzrd149/nostrocket-cli
+```
+
+**Update a Deno installation** by reinstalling from JSR, then restart the daemon so it runs the new version:
+
+```sh
+deno install --global --force --reload=jsr:@hzrd149/nostrocket-cli --name nostrocket -RWENS --allow-run jsr:@hzrd149/nostrocket-cli
+nostrocket daemon restart
 ```
 
 `-RWENS` grants read, write, environment, network and system access; `--allow-run` lets the CLI start its daemon and
@@ -43,8 +50,6 @@ carry it into the installed launcher. The flags above work from outside a checko
 
 By default Deno does not install versions that are less than 24 hours old, so a new release may not be
 available this way until a day later.
-
-To upgrade, run the same command with `--force`, then `nostrocket daemon restart`.
 
 **From a checkout**, as the same kind of executable:
 
