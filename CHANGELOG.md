@@ -1,5 +1,9 @@
 # @hzrd149/nostrocket-cli
 
+## Unreleased
+
+- Use `relay.ditto.pub` instead of `bignot.es` as a default relay.
+
 ## 0.1.0
 
 First release of `nostrocket`, a command line for the Nostrocket problem tracker, merits and rockets on Nostr.

@@ -16,7 +16,7 @@ export const DEFAULT_RELAYS: readonly string[] = [
   "wss://relay.routstr.com",
   "wss://nos.lol",
   "wss://relay.primal.net",
-  "wss://bignot.es",
+  "wss://relay.ditto.pub",
 ];
 
 /**
