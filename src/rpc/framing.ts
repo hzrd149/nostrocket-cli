@@ -3,11 +3,14 @@ export function encodeLine(message: unknown): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(message) + "\n");
 }
 
-/** Split a byte stream into parsed JSON lines. Blank lines are skipped; a malformed line yields `undefined`. */
-export async function* readLines(readable: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+/**
+ * Split a byte stream into parsed JSON lines. Blank lines are skipped; a malformed line yields `undefined`. `closed`
+ * ends a read that is waiting; see {@link hangUp}.
+ */
+export async function* readLines(readable: ReadableStream<Uint8Array>, closed?: AbortSignal): AsyncGenerator<unknown> {
   const decoder = new TextDecoder();
   let buffer = "";
-  for await (const chunk of readable) {
+  for await (const chunk of until(readable, closed)) {
     buffer += decoder.decode(chunk, { stream: true });
     let index: number;
     while ((index = buffer.indexOf("\n")) >= 0) {
@@ -18,6 +21,34 @@ export async function* readLines(readable: ReadableStream<Uint8Array>): AsyncGen
   }
   const rest = (buffer + decoder.decode()).trim();
   if (rest) yield parse(rest);
+}
+
+/**
+ * Close a connection for good, instead of with `close` alone or by closing its `writable`. Before Deno 2.9, while its
+ * `readable` waits for more, neither ends that read nor tells the peer. `ended` is the signal {@link readLines} was given.
+ */
+export function hangUp(conn: Deno.Conn, ended: AbortController): void {
+  // Not awaited: it would wait for a peer that does not read what is being written to it.
+  void conn.closeWrite().catch(() => {});
+  try {
+    conn.close();
+  } catch {
+    // already closed
+  }
+  ended.abort();
+}
+
+async function* until(readable: ReadableStream<Uint8Array>, closed?: AbortSignal): AsyncGenerator<Uint8Array> {
+  const reader = readable.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  closed?.addEventListener("abort", cancel, { once: true });
+  if (closed?.aborted) cancel();
+  try {
+    for (let next = await reader.read(); !next.done; next = await reader.read()) yield next.value;
+  } finally {
+    closed?.removeEventListener("abort", cancel);
+    cancel();
+  }
 }
 
 function parse(line: string): unknown {
@@ -66,11 +97,9 @@ export class LineWriter {
     return this.#tail;
   }
 
-  /** Stop accepting writes and release the underlying writer. */
+  /** Write what is queued and accept no more. {@link hangUp} closes the connection, which `writer.close` must not. */
   async close(): Promise<void> {
     await this.#tail;
-    if (this.#closed) return;
     this.#closed = true;
-    await this.writer.close().catch(() => {});
   }
 }

@@ -1,5 +1,5 @@
 import { APP_ERROR, CliError, toCliError } from "../rpc/errors.ts";
-import { LineWriter, readLines } from "../rpc/framing.ts";
+import { hangUp, LineWriter, readLines } from "../rpc/framing.ts";
 import type { Reading } from "./freshness.ts";
 import { log } from "./main.ts";
 import { isRequest, type RpcRequest, type SignerExpectation } from "../rpc/protocol.ts";
@@ -32,16 +32,12 @@ const DRAIN = 5_000;
 interface Connection {
   readonly conn: Deno.Conn;
   readonly abort: AbortController;
+  /** Aborted when the connection is cut. */
+  readonly ended: AbortController;
   readonly inflight: Set<Promise<void>>;
 }
 
-function cut(conn: Deno.Conn): void {
-  try {
-    conn.close();
-  } catch {
-    // already closed
-  }
-}
+const cut = ({ conn, ended }: Connection): void => hangUp(conn, ended);
 
 /** Dispatches NDJSON JSON-RPC requests from Unix socket connections to handlers. */
 export class RpcServer {
@@ -80,27 +76,27 @@ export class RpcServer {
     } catch {
       // already closed
     }
-    for (const { conn, abort, inflight } of this.#connections) {
-      abort.abort();
-      const late = setTimeout(() => cut(conn), DRAIN);
-      void Promise.allSettled(inflight).then(() => {
+    for (const connection of this.#connections) {
+      connection.abort.abort();
+      const late = setTimeout(() => cut(connection), DRAIN);
+      void Promise.allSettled(connection.inflight).then(() => {
         clearTimeout(late);
-        cut(conn);
+        cut(connection);
       });
     }
   }
 
   async #handle(conn: Deno.Conn): Promise<void> {
     const inflight = new Set<Promise<void>>();
-    const entry = { conn, abort: new AbortController(), inflight };
+    const entry: Connection = { conn, abort: new AbortController(), ended: new AbortController(), inflight };
     this.#connections.add(entry);
     const writer = new LineWriter(conn.writable.getWriter(), () => {
       log("dropped a client that does not read what it asked for");
       entry.abort.abort();
-      cut(conn);
+      cut(entry);
     });
     try {
-      for await (const message of readLines(conn.readable)) {
+      for await (const message of readLines(conn.readable, entry.ended.signal)) {
         if (!isRequest(message)) {
           await writer.write({
             jsonrpc: "2.0",
@@ -119,7 +115,7 @@ export class RpcServer {
       await Promise.allSettled(inflight);
       await writer.close();
       this.#connections.delete(entry);
-      cut(conn);
+      cut(entry);
     }
   }
 

@@ -1,5 +1,5 @@
 import { CliError, type ErrorCode } from "./errors.ts";
-import { LineWriter, readLines } from "./framing.ts";
+import { hangUp, LineWriter, readLines } from "./framing.ts";
 import { isProgress, isResponse, isStreamEvent, type SignerExpectation } from "./protocol.ts";
 import type { ProjectUse } from "../paths.ts";
 import { effectOf, lostAnswer } from "./effects.ts";
@@ -36,6 +36,7 @@ export class RpcClient implements Disposable {
   readonly #writer: LineWriter;
   readonly #reader: Promise<void>;
   #closed = false;
+  readonly #ended = new AbortController();
   /** Runs from the first request until the daemon says anything at all. */
   #silence?: ReturnType<typeof setTimeout>;
   #frozen = false;
@@ -131,7 +132,7 @@ export class RpcClient implements Disposable {
 
   async #read(): Promise<void> {
     try {
-      for await (const message of readLines(this.conn.readable)) {
+      for await (const message of readLines(this.conn.readable, this.#ended.signal)) {
         clearTimeout(this.#silence);
         if (isProgress(message)) {
           if (this.#pending.has(message.params.id)) this.onProgress(message.params.message);
@@ -172,12 +173,8 @@ export class RpcClient implements Disposable {
   /** Close the connection; in-flight calls reject. */
   async close(): Promise<void> {
     this.#closed = true;
-    await this.#writer.close().catch(() => {});
-    try {
-      this.conn.close();
-    } catch {
-      // already closed
-    }
+    await this.#writer.close();
+    hangUp(this.conn, this.#ended);
     await this.#reader;
   }
 
