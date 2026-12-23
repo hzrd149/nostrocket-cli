@@ -1,6 +1,7 @@
 import type {
   AddressList,
   AuctionList,
+  CacheStatus,
   Checkout,
   ClaimList,
   CommentList,
@@ -68,6 +69,13 @@ export interface ConfigMethods {
   "config.get": { params: NoParams; result: ConfigDto };
   "config.set": { params: { key: string; values: string[] }; result: ConfigDto };
   "config.unset": { params: { key: string }; result: ConfigDto };
+}
+
+export interface CacheMethods {
+  "cache.status": { params: NoParams; result: CacheStatus };
+  "cache.refresh": { params: NoParams; result: CacheStatus };
+  "cache.checkpoint": { params: NoParams; result: CacheStatus };
+  "cache.backup": { params: NoParams; result: { backup: string } };
 }
 
 /** Params of a list. */
@@ -277,6 +285,7 @@ export type Declared =
   & DaemonMethods
   & SignerMethods
   & ConfigMethods
+  & CacheMethods
   & ProblemReadMethods
   & RocketReadMethods
   & ProblemWriteMethods
@@ -284,11 +293,13 @@ export type Declared =
   & WatchMethods;
 
 /** The methods that take `ReadOptions` and answer with an object. */
-export type ReadName = {
-  [M in keyof Declared]: "offline" extends keyof Declared[M]["params"]
-    ? Declared[M]["result"] extends object ? M : never
-    : never;
-}[keyof Declared];
+export type ReadName =
+  | "cache.refresh"
+  | {
+    [M in keyof Declared]: "offline" extends keyof Declared[M]["params"]
+      ? Declared[M]["result"] extends object ? M : never
+      : never;
+  }[keyof Declared];
 
 /**
  * Every daemon method: its params and result. The CLI, daemon and MCP server compile against this map. What reads says

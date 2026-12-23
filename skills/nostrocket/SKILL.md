@@ -29,6 +29,13 @@ exist. Otherwise `gaps` names the relays that may have more, and `--refresh` ask
 - **Keys stay out of sight.** Never ask for, print or pass on an nsec, a bunker URI or an nbunksec, in chat, arguments
   or files.
 
+## Local event cache
+
+`nostrocket cache status --json` inspects the active profile without requesting events. `cache refresh --json`
+asks the relays again and reports `freshness`. `cache checkpoint` flushes the write-ahead log, and `cache backup`
+saves a snapshot beside the database, replacing the previous backup. To clear the cache or restore that snapshot,
+confirm the target profile with the user, stop its daemon, then run `cache clear --yes` or `cache restore --yes`.
+
 ## Find work
 
 Two calls, from a repository to a problem you understand:

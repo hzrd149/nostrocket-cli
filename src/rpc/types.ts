@@ -88,6 +88,17 @@ export interface DaemonStatus {
   source?: SourceStatus;
 }
 
+/** Local event cache for the selected identity. */
+export interface CacheStatus {
+  path: string;
+  events: number;
+  capacity: number;
+  unread: number;
+  unsaved?: string;
+  /** Unix seconds of the last complete answer, by relay. */
+  syncedAt: Record<string, number>;
+}
+
 /** `config get`: the settings in effect. */
 export interface ConfigDto {
   relays: string[];

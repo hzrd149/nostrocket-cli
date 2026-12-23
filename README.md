@@ -49,6 +49,22 @@ Check the installation:
 nostrocket status
 ```
 
+## Manage the event cache
+
+`nostrocket cache status` shows the active profile's database, event count and last sync time for each relay.
+Use `cache refresh` to ask the relays again, or `cache checkpoint` to reclaim space used by the write-ahead log. All cache commands
+support `--json`; check `freshness.complete` in a refresh result to see whether all configured relays answered.
+
+```sh
+nostrocket cache backup          # Save or replace events.db.backup beside the database
+nostrocket daemon stop
+nostrocket cache clear --yes     # Remove cached events and sync history; keep the backup
+nostrocket cache restore --yes   # Optional: put the saved snapshot back
+```
+
+Clear and restore leave the daemon stopped. The next online read starts it and syncs with the relays.
+Neither operation changes your signer, settings, watch cursors, or data on relays.
+
 ## Find work
 
 Reading needs no key. The first command takes a few seconds while the relays answer.
