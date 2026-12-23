@@ -2,7 +2,7 @@ import { PROBLEM_KIND, type Rocket, ROCKET_KIND, rocketHistory, statusCounts, vo
 import { CliError } from "../../rpc/errors.ts";
 import { MERIT_STATES } from "../../rpc/types.ts";
 import { meritRow, npub, oneLine, page, problemRef, references, rocketRow, tallyOf, totalVotepower } from "../dto.ts";
-import type { Handlers } from "../main.ts";
+import type { ReadHandlers } from "../main.ts";
 import { discover } from "../here.ts";
 import { indexRockets, isVouched, problemRockets, rocketStats, startableCounter } from "../ownership.ts";
 import { Reader, requireIdentity } from "../resolve.ts";
@@ -14,7 +14,7 @@ const LIMIT = 50;
 /** How long to follow the chain of old rocket states, in ms. */
 const HISTORY_TIME = 15_000;
 
-export function rocketHandlers(session: SessionAccess): Handlers {
+export function rocketHandlers(session: SessionAccess): ReadHandlers {
   return {
     "rocket.discover": async (params, ctx) => await discover(session.feed, params, params.here, ctx),
 

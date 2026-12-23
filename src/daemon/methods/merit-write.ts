@@ -17,7 +17,7 @@ import {
 } from "../../protocol/mod.ts";
 import { unixNow } from "../../reactive.ts";
 import { CliError } from "../../rpc/errors.ts";
-import { isoTime, npub, totalVotepower } from "../dto.ts";
+import { isoTime, npub, quoted, totalVotepower } from "../dto.ts";
 import type { Handlers } from "../main.ts";
 import type { SessionAccess } from "../session.ts";
 import type { Snapshot } from "../view.ts";
@@ -31,7 +31,6 @@ import {
   meritDoubts,
   named,
   problemQuestions,
-  quoted,
   requiredText,
   rocketQuestions,
   rocketTip,

@@ -109,7 +109,7 @@ export function remoteError(error: unknown, secrets: readonly (string | undefine
       "Check that the signer app is online and approve the request, then retry.",
     );
   }
-  return new CliError("REFUSED", `The remote signer failed: ${message}`);
+  return new CliError("REFUSED", `The remote signer failed: ${message}`, "See `nostrocket signer status`.");
 }
 
 /** Sign `template`, and refuse a result that is not exactly that event by `pubkey`. */

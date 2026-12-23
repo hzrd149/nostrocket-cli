@@ -16,4 +16,8 @@
 - Run `nostrocket next --here` in a repository to list only the problems of its project.
 - The MCP tool `next_problems` takes `here` for the project of the repository the agent works in.
 - Pass `--json` for stable, machine-readable output.
+- The JSON and MCP results of reads have a `freshness` field that says whether they are complete and which relays did not answer.
+- With `--refresh`, a relay that does not answer again is reported even if it had answered before.
+- A rocket without a problem tree fails with `ROCKET_HAS_NO_TREE` instead of `NOT_FOUND`.
+- Errors name the command to run next where there is one.
 - Linux and macOS are supported on x64 and arm64.

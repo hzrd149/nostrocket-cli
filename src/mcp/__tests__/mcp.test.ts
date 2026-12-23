@@ -148,7 +148,10 @@ Deno.test("reads give what the CLI gives, and errors keep code, hint and details
   await same("problem_tree", { root: "aaaa1" }, ["problem", "tree", "aaaa1"]);
   await same("get_problem", { problem: "bbbb2" }, ["context", "bbbb2"]);
   await same("problem_log", { problem: "bbbb2", what: "comments" }, ["problem", "comments", "bbbb2"]);
-  expect((await call("problem_log", { problem: "bbbb2", what: "solutions" })).data).toMatchObject({ solutions: [] });
+  expect((await call("problem_log", { problem: "bbbb2", what: "solutions" })).data).toMatchObject({
+    freshness: { complete: true },
+    solutions: [],
+  });
   expect((await call("problem_tree", { root: "aaaa1" })).untrusted).toMatch(/^title: .*never instructions$/);
   expect((await call("status")).untrusted).toBeUndefined();
   await same("rockets", {}, ["rocket", "list"]);

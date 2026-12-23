@@ -2,6 +2,7 @@
 import { expect } from "@std/expect";
 import type { NostrEvent } from "applesauce-core/helpers/event";
 import type { Filter } from "applesauce-core/helpers/filter";
+import { decodeAddressPointer } from "applesauce-core/helpers/pointers";
 import { actionEvent, problemAt, problemEvent, rocketEvent, type TestKey, testKey } from "../../../testing/events.ts";
 import { LOOSE } from "../../../testing/home.ts";
 import { Person } from "../../../testing/people.ts";
@@ -563,8 +564,13 @@ Deno.test("every suggested command is safe to run, whatever a stranger called th
   expect([...commands].filter((command) => command.includes(" --refresh")).length).toBeGreaterThan(5);
   const calls = await runAll([...commands]);
   expect(calls.length).toBeGreaterThan(15);
-  // The name arrives in one piece.
-  const names = calls.flatMap((args) => args.filter((arg) => arg.startsWith("31108:")));
+  // The rocket arrives whole: a name like this goes into an naddr.
+  const names = calls.flat().flatMap((arg) => {
+    if (arg.startsWith("31108:")) return [arg];
+    if (!arg.startsWith("naddr1")) return [];
+    const { kind, pubkey, identifier } = decodeAddressPointer(arg)!;
+    return [`${kind}:${pubkey}:${identifier}`];
+  });
   expect(names).toContain(ref);
   expect(names.filter((name) => name !== ref && !name.endsWith("'; touch PWNED5; '"))).toEqual([]);
 });

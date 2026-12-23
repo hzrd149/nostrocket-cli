@@ -150,7 +150,9 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
     if (!params.forMe) return;
     const { pubkey, state } = await rpc.call("signer.status", {});
     // The cursor belongs to whoever this turns out to be, so there is no starting without knowing.
-    if (!pubkey && state === "connecting") throw new CliError("NOT_READY", "The signer is still connecting");
+    if (!pubkey && state === "connecting") {
+      throw new CliError("NOT_READY", "The signer is still connecting", "See `nostrocket signer status`.");
+    }
     if (!pubkey || pubkey === position.signer) return;
     if (position.signer !== undefined) {
       position.tracker = fresh();

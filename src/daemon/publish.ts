@@ -21,6 +21,9 @@ import {
 import { CliError } from "../rpc/errors.ts";
 import type { RelayResult } from "../rpc/types.ts";
 
+const CHOOSE_RELAYS = "Choose some with `nostrocket config set relays wss://relay.example.com`.";
+const REFUSED_HINT = "Nothing was published. The details have each relay's reason. " + CHOOSE_RELAYS;
+
 /** How long one relay has to accept an event. */
 export const PUBLISH_TIMEOUT = 10_000;
 /** Once a relay has accepted, how much longer the others are waited for. */
@@ -72,7 +75,7 @@ export async function publishEvent(
   event: NostrEvent,
   { timeout = PUBLISH_TIMEOUT, grace = PUBLISH_GRACE }: { timeout?: number; grace?: number } = {},
 ): Promise<RelayResult[]> {
-  if (!relays.length) throw new CliError("BAD_REQUEST", "No relays to publish to");
+  if (!relays.length) throw new CliError("BAD_REQUEST", "No relays to publish to", CHOOSE_RELAYS);
   // `relay()` normalizes URLs, so two spellings of one relay are one publish.
   const targets = [...new Set(relays.map((url) => pool.relay(url)))];
   const answers = await lastValueFrom(
@@ -89,7 +92,7 @@ export async function publishEvent(
   if (results.some((result) => result.ok)) return results;
   const refused = results.every((result) => result.reason === "rejected" || result.reason === "auth-required");
   const details = { id: event.id, relays: results };
-  if (refused) throw new CliError("REFUSED", "Every relay refused the event", undefined, details);
+  if (refused) throw new CliError("REFUSED", "Every relay refused the event", REFUSED_HINT, details);
   if (results.some((result) => result.reason === "timeout")) {
     throw new CliError(
       "UNCERTAIN",

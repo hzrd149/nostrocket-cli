@@ -27,6 +27,8 @@ function frozen(error: CliError, silence: number): CliError {
   );
 }
 
+const NOT_SENT = "Nothing was sent. Run the command again: the daemon starts by itself.";
+
 /** A connection to the daemon. Calls are multiplexed by JSON-RPC id over one socket. */
 export class RpcClient implements Disposable {
   #nextId = 1;
@@ -107,7 +109,7 @@ export class RpcClient implements Disposable {
 
   #request(method: string, params: unknown, onEvent?: (data: unknown) => void): Promise<unknown> {
     if (this.#closed) {
-      const error = new CliError("DAEMON_UNAVAILABLE", "Connection to the daemon is closed");
+      const error = new CliError("DAEMON_UNAVAILABLE", "Connection to the daemon is closed", NOT_SENT);
       return Promise.reject(this.#frozen ? frozen(error, this.silence) : error);
     }
     const id = this.#nextId++;

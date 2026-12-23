@@ -152,8 +152,9 @@ const STARTING: SignerState = { status: { type: "none", state: "connecting" } };
 /** How soon (ms) the feed is tried again after the config or the cache could not be read. */
 const RECOVER = 5_000;
 
-const NO_SIGNER_HINT =
-  "Run `nostrocket signer login` (remote signer app), `signer connect --stdin` or `signer set-key --generate`.";
+const SEE_SIGNER = "`nostrocket signer status` shows who signs now. Run the command again if that is who you mean.";
+const NO_SIGNER_HINT = "Run `nostrocket signer login` (remote signer app), `nostrocket signer connect --stdin` or " +
+  "`nostrocket signer set-key --generate`.";
 
 /** Throw `CONFLICT` when the caller did not mean this daemon's signer: a key only the daemon has, or anybody's at all. */
 function assertClaimed(expect: SignerExpectation | undefined, fromEnv: boolean, { npub }: SignerStatus): void {
@@ -360,7 +361,7 @@ export class Session implements DaemonSession, SessionControl {
       pubkey: active.pubkey,
       sign: async (template) => {
         if (this.#signer$.value.active !== active) {
-          throw new CliError("CONFLICT", "The daemon's signer changed; nothing was signed");
+          throw new CliError("CONFLICT", "The daemon's signer changed; nothing was signed", SEE_SIGNER);
         }
         return await this.#whileApproving(ctx, onAuth, () => signExactly(active.signer, active.pubkey, template));
       },

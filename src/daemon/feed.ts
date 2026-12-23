@@ -44,6 +44,7 @@ import { aborted$, breather, unixNow } from "../reactive.ts";
 import { CliError } from "../rpc/errors.ts";
 import type { ReadOptions } from "../rpc/types.ts";
 import type { NostrEventStore } from "./event-store.ts";
+import { assess, date, deliver, excuse, plural, type Reading } from "./freshness.ts";
 import { filterHints, type Lookup } from "./hints.ts";
 import { HINT_LIMIT, hintsOf, type Interest, interestOf, sameInterest } from "./interest.ts";
 import {
@@ -131,15 +132,9 @@ interface Target {
 /** Counts the loads that ended or were asked for. A failure ends one, so a refresh need not wait for the next. */
 const rounds = ({ turn, failures }: RelayHealth) => turn + failures;
 
-/** A relay that did not answer in full, and why. */
-const excuse = ({ url, state, error, received }: RelayHealth) =>
-  `${url} (${state === "failed" ? error : received ? "still sending" : "no answer yet"})`;
-
 /** Every relay's health, by {@link Target.key}. */
 export type Health = ReadonlyMap<string, RelayHealth>;
 
-const date = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const configured = (health: Health) => [...health].filter(([, relay]) => !relay.hint);
 
 function nextKnown(old: Known | undefined, snapshot: Snapshot): Known {
@@ -357,9 +352,10 @@ export class Feed {
   }
 
   /** Warn when this rocket has a newer state than the one shown, which was too large to read. */
-  warnUnread({ coordinate, createdAt }: Rocket, ctx: Pick<HandlerContext, "warn">): void {
+  warnUnread({ coordinate, createdAt }: Rocket, ctx: Pick<HandlerContext, "warn" | "outdated">): void {
     const newer = this.source.store.unread(coordinate);
     if (!newer || newer.at <= createdAt) return;
+    ctx.outdated?.();
     ctx.warn(
       `${coordinate} has a newer state (${newer.id}, ${date(newer.at * 1000)}) that is too large to read; ` +
         "this shows the one before it",
@@ -386,30 +382,27 @@ export class Feed {
   }
 
   /**
-   * The state to answer a read from. Waits for the relays only when the cache is old or `refresh` asks for it, warns
-   * about every configured relay that did not answer, or was not asked yet since the daemon started, and throws
+   * The state to answer a read from. Waits for the relays only when the cache is old or `refresh` asks for it, reports
+   * every configured relay that did not answer, or was not asked yet since the daemon started, and throws
    * `RELAYS_UNAVAILABLE` when there is nothing to show. `live` is false for callers that ask the relays again
    * themselves and fail when none answers: how old the cache is does not concern them, nor do missing live updates.
    */
   async read(
     options: ReadOptions,
-    ctx: Pick<HandlerContext, "warn" | "progress" | "signal">,
+    ctx: Pick<HandlerContext, "warn" | "report" | "progress" | "signal">,
     live = true,
   ): Promise<Snapshot> {
     if (options.offline) {
       if (options.refresh) throw new CliError("BAD_REQUEST", "Use either --offline or --refresh, not both");
       const health = await this.health();
-      const at = this.#confirmedAt(health);
-      const partial = this.source.store.count() > 0;
-      if (at === undefined && !partial) {
+      if (this.#confirmedAt(health) === undefined && !this.source.store.count()) {
         throw new CliError(
           "RELAYS_UNAVAILABLE",
           "Nothing was ever loaded from a relay, so there is no cache to read",
           "Run the command once without --offline.",
         );
       }
-      if (at === undefined) ctx.warn("offline: the relays were never read to the end, so this is incomplete");
-      else if (!health) ctx.warn(`offline: showing the cache from ${date(at)}`);
+      deliver(await this.reading(options), ctx);
       return await this.current();
     }
     this.#demand$.next();
@@ -425,7 +418,15 @@ export class Feed {
     if (options.refresh) this.#refresh$.next(new Set(asked.keys()));
     const revived = live && !options.refresh && await this.#revive(before, ctx.signal);
     if (options.refresh || revived || !this.#isFresh(before)) await this.#wait(asked, ctx);
-    this.#report(await this.#started(), ctx, live);
+    this.#assertRead(await this.#started());
+    // Before the snapshot, which then has at least what this says was read.
+    deliver(await this.reading(options, live), ctx);
+    const { store } = this.source;
+    const notice = store.takeNotice();
+    if (notice) ctx.warn(notice);
+    if (live && store.unsaved) {
+      ctx.warn(`${store.unsaved}; what is missing there is loaded again when the daemon is restarted`);
+    }
     return await this.current();
   }
 
@@ -567,79 +568,32 @@ export class Feed {
     );
   }
 
-  /** Say what is missing from the answer. */
-  #report(health: Health, ctx: Pick<HandlerContext, "warn">, live: boolean): void {
+  /**
+   * What the relays' state means for a snapshot taken after this. Whoever takes a later one, after waiting for them, asks
+   * again.
+   */
+  async reading(options: ReadOptions, live = true): Promise<Reading> {
+    const health = await this.health();
+    return assess(health && configured(health).map(([, relay]) => relay), {
+      ...options,
+      live,
+      at: this.#confirmedAt(health),
+      fresh: health !== undefined && this.#isFresh(health),
+      dropped: [...health?.values() ?? []].reduce((sum, relay) => sum + relay.dropped, 0),
+    });
+  }
+
+  /** Throw when there is nothing to show, not even an empty answer. */
+  #assertRead(health: Health): void {
     const relays = configured(health).map(([, relay]) => relay);
-    const failed = relays.filter((relay) => relay.state === "failed");
-    // Still loading is only worth a word when nothing confirmed the cache recently.
-    const slow = this.#isFresh(health)
-      ? relays.filter((relay) => relay.state === "loading" && relay.checkedAt === undefined)
-      : relays.filter((relay) => relay.state === "loading");
-    const missing = [...failed, ...slow];
-    const list = missing.map(excuse);
-    const { store } = this.source;
-    const at = this.#confirmedAt(health);
-    const sending = relays.filter((relay) => relay.state === "loading" && relay.received);
-    if (at === undefined && !sending.length && !store.count()) {
-      throw new CliError(
-        "RELAYS_UNAVAILABLE",
-        "No relay answered and nothing is cached",
-        "Check the network and `nostrocket config get`, then try again.",
-        { relays: list },
-      );
-    }
-    const unasked = failed.length < relays.length && relays.every((relay) => relay.checkedAt === undefined);
-    if (at === undefined) {
-      const progress = sending.map((relay) => `${relay.url} (${relay.received} messages so far)`);
-      ctx.warn(
-        progress.length
-          ? `still loading, so this is incomplete: ${progress.join(", ")}; run the command again in a moment`
-          : `no relay was ever read to the end, so this is incomplete: ${list.join(", ")}`,
-      );
-    } else if (unasked && live) {
-      ctx.warn(
-        `showing the cache from ${date(at)}: the relays have not answered yet since the daemon started; ` +
-          `--refresh waits for them${list.length ? `: ${list.join(", ")}` : ""}`,
-      );
-    } else if (missing.length === relays.length) {
-      if (live) ctx.warn(`no relay answered, showing the cache from ${date(at)}: ${list.join(", ")}`);
-    } else if (missing.length) {
-      ctx.warn(
-        `${missing.length} of ${plural(relays.length, "relay")} did not answer, so something may be missing: ${
-          list.join(", ")
-        }`,
-      );
-    }
-    for (const relay of relays) {
-      if (relay.refusal && relay.state !== "failed") {
-        ctx.warn(`${relay.url} refused part of the request: ${relay.refusal}`);
-      }
-      const unfollowed = relay.unfollowed.find((refusal) => refusal !== undefined);
-      if (live && unfollowed && relay.state !== "failed") {
-        ctx.warn(
-          `${relay.url} refuses live updates, so it is only asked every few minutes; use --refresh to ask it now: ` +
-            unfollowed,
-        );
-      }
-      if (relay.invalid) {
-        ctx.warn(`${relay.url} sent ${plural(relay.invalid, "event")} with invalid signatures; ignored`);
-      }
-      if (relay.truncated) ctx.warn(`${relay.url} holds too many events to read them all, so something may be missing`);
-    }
-    const notice = store.takeNotice();
-    if (notice) ctx.warn(notice);
-    if (live && store.unsaved) {
-      ctx.warn(`${store.unsaved}; what is missing there is loaded again when the daemon is restarted`);
-    }
-    const dropped = [...health.values()].reduce((sum, relay) => sum + relay.dropped, 0);
-    if (dropped) {
-      ctx.warn(
-        `the cache is full, so ${
-          plural(dropped, "event")
-        } were not kept: newer rocket states or votes may be missing, and ` +
-          "--refresh may not show them",
-      );
-    }
+    const sending = relays.some((relay) => relay.state === "loading" && relay.received);
+    if (this.#confirmedAt(health) !== undefined || sending || this.source.store.count()) return;
+    throw new CliError(
+      "RELAYS_UNAVAILABLE",
+      "No relay answered and nothing is cached",
+      "Check the network and `nostrocket config get`, then try again.",
+      { relays: relays.filter(({ state }) => state !== "live").map(excuse) },
+    );
   }
 
   /** End every stream, and every read that waits on one. */

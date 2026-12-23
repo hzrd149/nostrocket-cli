@@ -62,18 +62,19 @@ export function time(seconds: number | undefined): string {
   return new Date(seconds * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, "Z");
 }
 
-/** Print an error (as JSON on stderr with `--json`) and return the exit code. */
-export function reportError(error: unknown, json: boolean, exit: number = EXIT.ERROR): number {
+/** Print an error (as JSON on stderr with `--json`) and return the exit code. `advice` is for one without a hint. */
+export function reportError(error: unknown, json: boolean, exit: number = EXIT.ERROR, advice?: string): number {
   const e = error instanceof CliError ? error : undefined;
+  const hint = e?.hint ?? advice;
   const code = e?.code ?? (exit === EXIT.USAGE ? "BAD_REQUEST" : "INTERNAL");
   // Cliffy colours the option and command names in its messages.
   // deno-lint-ignore no-control-regex
   const message = redact(error instanceof Error ? error.message : String(error)).replace(/\x1b\[[0-9;]*m/g, "");
   if (json) {
-    console.error(toJson({ error: { code, message, hint: e?.hint, details: e?.data } }));
+    console.error(toJson({ error: { code, message, hint, details: e?.data } }));
   } else {
     console.error(`error: ${cleanLine(message)}`);
-    if (e?.hint) console.error(`hint: ${cleanLine(e.hint)}`);
+    if (hint) console.error(`hint: ${cleanLine(hint)}`);
     // Candidates of an ambiguous reference, or the relays of a failed publish.
     const details = Array.isArray(e?.data) ? e.data : (e?.data as { relays?: unknown } | undefined)?.relays;
     if (Array.isArray(details)) {

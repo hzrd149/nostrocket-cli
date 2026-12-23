@@ -21,6 +21,14 @@ interface Signs {
 /** Quote a word for a shell. */
 export const word = (value: unknown) =>
   /^[\w:.@/-]+$/.test(`${value}`) ? `${value}` : `'${`${value}`.replace(/'/g, "'\\''")}'`;
+/**
+ * What somebody typed as a word of a command to suggest; undefined when it cannot stand there, because it would read as
+ * an option or end the code span around the command.
+ */
+export const typed = (text: unknown): string | undefined =>
+  typeof text === "string" && text.length <= 200 && !/^\s*(-|$)|[`\p{C}\p{Zl}\p{Zp}]/u.test(text)
+    ? word(text)
+    : undefined;
 const signs = (retry: Signs["retry"], check: Signs["check"]): Signs => ({ retry, check });
 const revision = signs("safe", ({ ref }) => `nostrocket problem history ${word(ref)} --refresh`);
 const comment = signs("check-first", ({ ref }) => `nostrocket problem comments ${word(ref)} --refresh`);
@@ -103,7 +111,13 @@ export function lostAnswer(method: string, params: unknown): CliError {
   const effect = effectOf(method);
   const asked = (params ?? {}) as Record<string, unknown>;
   if (typeof effect === "string" || asked.dryRun === true) {
-    return new CliError("DAEMON_UNAVAILABLE", "The daemon closed the connection");
+    return new CliError(
+      "DAEMON_UNAVAILABLE",
+      "The daemon closed the connection",
+      effect === "settings"
+        ? "`nostrocket signer status` and `nostrocket config get` show whether it took effect."
+        : "Run the command again: the daemon starts by itself. `nostrocket daemon logs` shows why it stopped.",
+    );
   }
   const { retry } = effect;
   const check = effect.check(asked);

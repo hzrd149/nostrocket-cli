@@ -452,6 +452,8 @@ export interface RelayHealth {
   /** Events there was no room for. */
   readonly dropped: number;
   readonly truncated: boolean;
+  /** What the load before this one met, until this one has ended. */
+  readonly before?: { readonly refusal?: string; readonly truncated: boolean };
   /** When it last proved to be there and up to date (ms). */
   readonly checkedAt?: number;
   readonly lastMessage: number;
@@ -481,11 +483,22 @@ export function nextHealth(health: RelayHealth, message: FeedMessage, now: numbe
   const next = { ...health, lastMessage: now, received: health.received + 1 };
   switch (message.type) {
     case "loading": {
-      const fresh = { ...next, refusal: undefined, truncated: false };
+      const before = {
+        refusal: health.refusal ?? health.before?.refusal,
+        truncated: health.truncated || health.before?.truncated === true,
+      };
+      const fresh = { ...next, refusal: undefined, truncated: false, before };
       return { ...fresh, received: 0, ...(message.asked ? { state: "loading", turn: health.turn + 1 } : {}) };
     }
     case "synced":
-      return { ...next, state: "live", error: undefined, checkedAt: now, interest: message.interest };
+      return {
+        ...next,
+        state: "live",
+        error: undefined,
+        before: undefined,
+        checkedAt: now,
+        interest: message.interest,
+      };
     case "failed":
       return {
         ...next,

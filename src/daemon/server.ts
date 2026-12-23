@@ -1,5 +1,6 @@
 import { APP_ERROR, CliError, toCliError } from "../rpc/errors.ts";
 import { LineWriter, readLines } from "../rpc/framing.ts";
+import type { Reading } from "./freshness.ts";
 import { log } from "./main.ts";
 import { isRequest, type RpcRequest, type SignerExpectation } from "../rpc/protocol.ts";
 
@@ -11,6 +12,10 @@ export interface HandlerContext {
   signal: AbortSignal;
   /** Attach a warning to the result: it is usable but partial. Repeats are sent once. */
   warn(message: string): void;
+  /** Set by `reading()`: takes how fresh the snapshot about to be used is, in place of what was reported before. */
+  report?(reading: Reading): void;
+  /** Likewise: a rocket in the answer has a newer state that cannot be read. */
+  outdated?(): void;
   /** Tell the caller now what a slow request is waiting on. */
   progress(message: string): void;
   /** Who the caller expects to sign; `SessionAccess.signer(ctx)` enforces it. */
@@ -122,7 +127,9 @@ export class RpcServer {
     const { id, method } = request;
     const handler = this.#handlers.get(method);
     try {
-      if (this.#stopping) throw new CliError("DAEMON_UNAVAILABLE", "The daemon is stopping");
+      if (this.#stopping) {
+        throw new CliError("DAEMON_UNAVAILABLE", "The daemon is stopping", "Nothing was done. Run the command again.");
+      }
       if (!handler) {
         throw new CliError(
           "UNKNOWN_METHOD",

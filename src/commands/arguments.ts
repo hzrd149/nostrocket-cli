@@ -39,13 +39,14 @@ function distance(a: string, b: string): number {
 export function checkArguments(root: Command<any>, args: readonly string[]): string[] {
   const end = args.indexOf("--");
   let command = root;
+  const mistake = (message: string) => Object.assign(new ValidationError(message), { cmd: command });
   let named = false;
   /** The option whose value comes next. */
   let open: string | undefined;
   for (const word of end < 0 ? args : args.slice(0, end)) {
     if (open !== undefined) {
       if (DASHED.test(word)) {
-        throw new ValidationError(
+        throw mistake(
           `${open} needs a value, but "${word}" looks like an option. To give it as the value write ${open}=${word}`,
         );
       }
@@ -70,7 +71,7 @@ export function checkArguments(root: Command<any>, args: readonly string[]): str
       name.startsWith("--")
     );
     const nearest = names.map((name) => ({ name, far: distance(flag, name) })).sort((a, b) => a.far - b.far)[0];
-    throw new ValidationError(
+    throw mistake(
       `Unknown option "${flag}".` +
         (nearest && nearest.far <= Math.max(2, flag.length / 3) ? ` Did you mean "${nearest.name}"?` : "") +
         " Text that starts with a dash goes last, after `--`",
@@ -79,7 +80,7 @@ export function checkArguments(root: Command<any>, args: readonly string[]): str
   if (end < 0) return [...args];
   const literal = args.slice(end + 1);
   if (literal.length && !command.hasArguments()) {
-    throw new ValidationError(
+    throw mistake(
       `"${command.getPath()}" takes no arguments, so nothing can follow \`--\`: ${literal.join(" ")}. Options go ` +
         "before it, or without it",
     );

@@ -1,14 +1,11 @@
 import { expect } from "@std/expect";
-import type { Command } from "@cliffy/command";
 import { nostrocket } from "../../../main.ts";
 import { PROBLEM_STATUSES, STATUS_TRANSITIONS } from "../../protocol/problem.ts";
 import type { ErrorCode } from "../../rpc/errors.ts";
 import type { WriteFailure } from "../../rpc/types.ts";
 import { Cli } from "../../testing/cli.ts";
+import { type AnyCommand, commandsIn, mistakes } from "../../testing/commands.ts";
 import { installSkill, readSkill } from "../skill.ts";
-
-// deno-lint-ignore no-explicit-any
-type AnyCommand = Command<any>;
 
 /** Every code, or this does not compile. */
 const CODES: Record<ErrorCode, true> = {
@@ -17,6 +14,7 @@ const CODES: Record<ErrorCode, true> = {
   NO_SIGNER: true,
   NOT_READY: true,
   NOT_FOUND: true,
+  ROCKET_HAS_NO_TREE: true,
   AMBIGUOUS: true,
   PERMISSION: true,
   SIGNER_EXISTS: true,
@@ -38,55 +36,6 @@ const OUTCOMES: Record<WriteFailure["outcome"], true> = {
   superseded: true,
   unresolved: true,
 };
-
-const words = (line: string) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, a, b, c]) => a ?? b ?? c);
-
-/** Commands in fenced blocks and in code spans. */
-function commandsIn(markdown: string): string[] {
-  const blocks = [...markdown.matchAll(/^ *```sh\n([\s\S]*?)^ *```/gm)].flatMap(([, block]) => block.split("\n"));
-  const spans = [...markdown.replace(/^ *```[\s\S]*?^ *```/gm, "").matchAll(/`([^`\n]+)`/g)].map(([, span]) => span);
-  return [...blocks, ...spans].map((line) => line.trim()).filter((line) => /^nostrocket\s/.test(line));
-}
-
-/** What is wrong with a command line, by the real command tree. */
-function mistakes(line: string): string[] {
-  const args = words(line).slice(1);
-  const found: string[] = [];
-  const given: string[] = [];
-  const flags = new Set<string>();
-  let command: AnyCommand = nostrocket;
-  while (args.length) {
-    const word = args.shift()!;
-    if (word === "--") {
-      given.push(...args.splice(0));
-    } else if (word.startsWith("-")) {
-      const [flag, value] = word.split(/=(.*)/s);
-      const option = command.getOption(flag.replace(/^-+/, ""), true);
-      if (!option) {
-        found.push(`${command.getPath()} has no ${flag}`);
-        continue;
-      }
-      flags.add(option.name);
-      const needs = option.args.some((arg) => !arg.optional);
-      if (needs && value === undefined && (!args.length || args.shift()!.startsWith("--"))) {
-        found.push(`${flag} needs a value`);
-      }
-      if (!option.args.length && value !== undefined) found.push(`${flag} takes no value`);
-    } else {
-      const next: AnyCommand | undefined = given.length ? undefined : command.getCommand(word, true);
-      if (next) command = next;
-      else given.push(word);
-    }
-  }
-  const takes = command.getArguments();
-  if (command.hasCommands() && !given.length && command !== nostrocket) found.push(`${command.getPath()} is a group`);
-  if (given.length > takes.length && !takes.at(-1)?.variadic) found.push(`too many arguments: ${given.join(" ")}`);
-  if (given.length < takes.filter((arg) => !arg.optional).length) found.push("missing arguments");
-  for (const option of command.getOptions(true)) {
-    if (option.required && !flags.has(option.name)) found.push(`missing --${option.name}`);
-  }
-  return found;
-}
 
 function allFlags(command: AnyCommand): string[] {
   return [
@@ -129,6 +78,8 @@ Deno.test("every command, flag, status and error code in the skill exists", asyn
   // Whoever adds a code decides here whether agents need to know about it.
   expect(Object.keys(CODES).filter((code) => !codes.includes(code))).toEqual([
     "UNKNOWN_METHOD",
+    // Its hint says what to do.
+    "ROCKET_HAS_NO_TREE",
     "SIGNER_EXISTS",
     "INTERNAL",
   ]);

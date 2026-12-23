@@ -427,7 +427,3 @@ export function meritDoubts(
 
 /** Doubts as the end of a summary, for whoever has to confirm it. */
 export const cautions = (doubts: readonly string[]): string => doubts.length ? `. Caution: ${doubts.join("; ")}` : "";
-
-/** A command argument that a shell reads as one word. */
-export const quoted = (value: string): string =>
-  /^[\w:./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;

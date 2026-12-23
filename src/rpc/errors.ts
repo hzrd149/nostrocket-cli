@@ -8,6 +8,8 @@ export type ErrorCode =
   | "NO_SIGNER"
   | "NOT_READY"
   | "NOT_FOUND"
+  /** The rocket exists, but names no problem, so there is no tree to look at: neither spelling nor refreshing helps. */
+  | "ROCKET_HAS_NO_TREE"
   | "AMBIGUOUS"
   | "PERMISSION"
   | "SIGNER_EXISTS"

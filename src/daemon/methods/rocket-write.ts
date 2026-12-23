@@ -17,7 +17,7 @@ import {
 import { unixNow } from "../../reactive.ts";
 import { CliError } from "../../rpc/errors.ts";
 import type { ConfirmOptions, ExpectOptions, WriteOptions, WriteOutcome } from "../../rpc/types.ts";
-import { affected, affectedText, npub } from "../dto.ts";
+import { affected, affectedText, npub, quoted } from "../dto.ts";
 import type { Handlers } from "../main.ts";
 import { parseKey } from "../resolve.ts";
 import type { HandlerContext } from "../server.ts";
@@ -35,7 +35,6 @@ import {
   meritDoubts,
   named,
   problemQuestions,
-  quoted,
   repository,
   requiredText,
   rocketQuestions,

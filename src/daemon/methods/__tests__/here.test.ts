@@ -45,6 +45,9 @@ Deno.test("one match: discover describes it, and next goes on with it and says s
   const { result } = await home.call("rocket.discover", { here });
   const { next, ...match } = result.candidates[0];
   expect(result).toMatchObject({ total: 1, reason: "One project matches this checkout." });
+  // It rereads the cache by itself, which says nothing about how fresh that is.
+  const fresh = { at: expect.any(Number), complete: true };
+  expect(result.freshness).toEqual(fresh);
   expect(match).toEqual({
     rocket: { coordinate: w.rocket, name: "Test", creator: npubEncode(w.owner.pubkey) },
     root: { id: hex("aaaa1"), title: "Root", status: "children" },
@@ -60,6 +63,7 @@ Deno.test("one match: discover describes it, and next goes on with it and says s
   });
   expect(next).toBe(`nostrocket next --rocket ${w.rocket} --json`);
   const list = (await home.call("problem.next", { here })).result;
+  expect(list.freshness).toEqual(fresh);
   expect([list.here, list.rocket, list.problems.map(({ title }) => title)]).toEqual([match, w.rocket, ["Leaf"]]);
   expect((await home.call("problem.next", {})).result.here).toBeUndefined();
 

@@ -200,10 +200,15 @@ const TOOLS: Tool[] = [
     run: async ({ problem: ref, what, limit = 10, ...rest }, ctx) => {
       if (what === "comments") return ctx.call("problem.comments", { ref, limit, ...rest });
       if (what === "solutions") {
-        const { id, title, status, solutions } = await ctx.call("problem.show", { ref, ...rest, full: true });
+        const { freshness, id, title, status, solutions } = await ctx.call("problem.show", {
+          ref,
+          ...rest,
+          full: true,
+        });
         const items = (limit ? solutions.items.slice(0, limit) : solutions.items)
           .map((item) => rest.full ? item : { ...item, ...shorten(item.content) });
         return {
+          freshness,
           problem: { id, title, status },
           total: solutions.total,
           ...(items.length < solutions.total ? { truncated: true } : {}),
@@ -252,7 +257,9 @@ const TOOLS: Tool[] = [
       if (view === "products") return ctx.call("product.list", { rocket, full, ...list });
       if (view === "auctions") return ctx.call("auction.list", { rocket, ...list });
       if (view === "addresses") return ctx.call("address.list", { rocket, ...list });
-      if (rocket === undefined) throw new CliError("BAD_REQUEST", `View ${view} needs a rocket`);
+      if (rocket === undefined) {
+        throw new CliError("BAD_REQUEST", `View ${view} needs a rocket`, "The rockets tool lists them.");
+      }
       return view === "history"
         ? ctx.call("rocket.history", { ref: rocket, full, refresh })
         : ctx.call("rocket.merits", { ref: rocket, ...list });

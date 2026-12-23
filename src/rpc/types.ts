@@ -48,6 +48,28 @@ export interface ReadOptions {
   offline?: boolean;
 }
 
+/**
+ * Whether an answer, or the absence of something from it, can be trusted. In every result of a read, about the data it
+ * was made from. `complete` is all there is to check; the rest says why it is false.
+ */
+export interface Freshness {
+  /** When a relay last confirmed that the data is up to date. Absent when no relay was ever read to the end. */
+  at?: number;
+  /** Every configured relay answered everything it was asked since the daemon started. */
+  complete: boolean;
+  /** Asked for with `offline`: no relay was contacted for this. */
+  offline?: true;
+  /**
+   * Configured relays that something may be missing from. `failed`: unreachable, silent or refusing everything.
+   * `loading`: has not answered in full yet. `refused`: part of the questions. `truncated`: it has more than is read.
+   */
+  gaps?: Record<string, "failed" | "loading" | "refused" | "truncated">;
+  /** Events were left out for want of room. */
+  cacheFull?: true;
+  /** The rocket shown has a newer state, which is too large to read. */
+  outdated?: true;
+}
+
 /** `status`: the daemon, its signer and its cache. */
 export interface DaemonStatus {
   pid: number;

@@ -1,4 +1,5 @@
 /** Protocol state as the JSON-safe shapes clients get. Keys become npubs, bigints decimal strings, long text is cut. */
+import { naddrEncode } from "applesauce-core/helpers/pointers";
 import {
   ancestorOwners,
   ancestors,
@@ -557,4 +558,15 @@ export function isMine(snapshot: Snapshot, node: ProblemNode, pubkey: string): b
   if (node.owner === pubkey) return true;
   if (node.authority.kind === "editors" && !node.isRoot) return node.authority.editors.has(pubkey);
   return node.maintainers.includes(pubkey) || ancestorOwners(snapshot.state, node.coordinate).includes(pubkey);
+}
+
+/**
+ * A rocket's coordinate as one word of a command to suggest. Its name can be anything, so one that is more than letters,
+ * digits and spaces goes into an naddr: nothing in it can end a quotation or the code span around the command.
+ */
+export function quoted(coordinate: string): string {
+  if (/^[\w:./-]+$/.test(coordinate)) return coordinate;
+  if (/^[\p{L}\p{N} _:./-]+$/u.test(coordinate)) return `'${coordinate}'`;
+  const [kind, pubkey, ...name] = coordinate.split(":");
+  return naddrEncode({ kind: Number(kind), pubkey, identifier: name.join(":") });
 }

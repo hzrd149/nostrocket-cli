@@ -9,6 +9,7 @@ import type {
   DaemonStatus,
   Discovery,
   ExpectOptions,
+  Freshness,
   MeritList,
   MeritShow,
   NextList,
@@ -257,8 +258,8 @@ export interface WatchMethods {
   "watch": { params: WatchParams; result: null };
 }
 
-/** Every daemon method: its params and result. The CLI, daemon and MCP server compile against this map. */
-export type Methods =
+/** Every method as its group declares it. */
+export type Declared =
   & DaemonMethods
   & SignerMethods
   & ConfigMethods
@@ -267,6 +268,23 @@ export type Methods =
   & ProblemWriteMethods
   & RocketWriteMethods
   & WatchMethods;
+
+/** The methods that take `ReadOptions` and answer with an object. */
+export type ReadName = {
+  [M in keyof Declared]: "offline" extends keyof Declared[M]["params"]
+    ? Declared[M]["result"] extends object ? M : never
+    : never;
+}[keyof Declared];
+
+/**
+ * Every daemon method: its params and result. The CLI, daemon and MCP server compile against this map. What reads says
+ * how fresh it is, without its group having to declare that.
+ */
+export type Methods = {
+  [M in keyof Declared]: M extends ReadName
+    ? { params: Declared[M]["params"]; result: { freshness: Freshness } & Declared[M]["result"] }
+    : Declared[M];
+};
 
 /** A daemon method name. */
 export type MethodName = keyof Methods;

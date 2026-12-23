@@ -687,7 +687,7 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
               : unvouched.length
               ? { note: "This key has no say over the parent, so the parent does not count as split by it." }
               : {}),
-            next: parents.length ? `nostrocket context ${id}` : `nostrocket problem create --parent ${id}`,
+            next: parents.length ? `nostrocket context ${id}` : `nostrocket problem create TITLE --parent ${id}`,
           },
           checks: [
             ...parents.map((parent) => `parent ${parent} is settled and not deleted`),
@@ -738,7 +738,7 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
       if (params.solutions?.length && status !== "patched") {
         throw bad(
           "Solutions go with status patched",
-          "To close a problem with a solution use `nostrocket problem accept`.",
+          "To close a problem with a solution use `nostrocket problem accept PROBLEM`.",
         );
       }
       return await revise(params, ctx, {

@@ -16,6 +16,7 @@ import {
 import { mayRevise } from "../../protocol/authority.ts";
 import { unixNow } from "../../reactive.ts";
 import { CliError, type ErrorCode, toCliError } from "../../rpc/errors.ts";
+import { typed } from "../../rpc/effects.ts";
 import type {
   ConfirmOptions,
   RelayResult,
@@ -48,18 +49,45 @@ const MINOR_ROUNDS = 2;
 /** ID of an event that is not signed yet, while its effect is tried out. */
 export const UNSIGNED = "0".repeat(64);
 
-/** What to do about errors that come without advice, mostly from the protocol library. */
-const HINTS: Partial<Record<ErrorCode, string>> = {
-  BAD_REQUEST: "Nothing was published. Correct the command; --help shows examples.",
-  CONFLICT:
-    "Nothing was published. Read it again with `nostrocket context` or `nostrocket rocket show`, then decide anew.",
-  NOT_FOUND: "Nothing was published. `nostrocket problem search` and `nostrocket merit list` find IDs.",
-  PERMISSION: "Nothing was published. `nostrocket signer status` shows who you sign as.",
-};
+/** The command that shows what a write is about, as far as what was typed says so. */
+function subjectCommand(method: string, params: Record<string, unknown>): string | undefined {
+  const show = (command: string, ref: unknown) => {
+    const text = typed(ref);
+    return text && `nostrocket ${command} ${text}`;
+  };
+  const { ref, rocket, parents } = params;
+  if (method === "merit.vote" || method === "rocket.applyMerit") return show("merit show", ref);
+  if (method.startsWith("problem.")) return show("context", ref ?? (parents as string[] | undefined)?.[0]);
+  return show("rocket show", ref ?? rocket);
+}
+
+/** What to do about an error that comes without advice, mostly from the protocol library. */
+export function advice(code: ErrorCode, method: string, params: Record<string, unknown>): string | undefined {
+  const see = subjectCommand(method, params);
+  switch (code) {
+    case "BAD_REQUEST":
+      return "Nothing was published. Correct the command; --help shows examples.";
+    case "CONFLICT":
+      return `Nothing was published. Read it again${see ? ` with \`${see}\`` : ""}, then decide anew.`;
+    case "INVALID_TRANSITION":
+      return `Nothing was published.${see && params.ref ? ` \`${see}\` lists the statuses you may set.` : ""}`;
+    case "NOT_FOUND":
+      return "Nothing was published. `nostrocket problem list --all-trees` and `nostrocket merit list --all-trees` " +
+        "show IDs.";
+    case "PERMISSION":
+      return "Nothing was published. `nostrocket signer status` shows who you sign as" +
+        (see ? `, and \`${see}\` who may do this.` : ".");
+    case "REFUSED":
+      return "Nothing was published.";
+    default:
+      // It may have failed after the event went out.
+      return undefined;
+  }
+}
 
 /**
  * Write handlers that always say what became of the event. When no relay answers while what was typed is looked up,
- * the readers that do it do not know that nothing was published.
+ * the readers that do it do not know that nothing was published. Errors without advice get some.
  */
 export function writing(handlers: Handlers): Handlers {
   const table = Object.entries(handlers) as [string, (params: unknown, ctx: HandlerContext) => Promise<unknown>][];
@@ -67,9 +95,12 @@ export function writing(handlers: Handlers): Handlers {
     try {
       return await run(params, ctx);
     } catch (thrown) {
-      const { code, message, hint, data } = toCliError(thrown);
+      const error = toCliError(thrown);
+      const { code, message, data } = error;
       const details = (data ?? {}) as Partial<WriteFailure>;
-      if (code !== "RELAYS_UNAVAILABLE" || details.outcome) throw thrown;
+      const hint = error.hint ?? advice(code, method, params as Record<string, unknown>) ??
+        (details.outcome === "not-published" ? "Nothing was published." : undefined);
+      if (code !== "RELAYS_UNAVAILABLE" || details.outcome) throw new CliError(code, message, hint, data);
       throw new CliError(code, message, hint, { ...details, outcome: "not-published", retry: "safe" });
     }
   }])) as Handlers;
@@ -177,15 +208,10 @@ export class Write {
 
   /** Run `job` when no other write with this key runs, so it builds on what the last one published. */
   lane<T>(key: string, job: () => Promise<T>): Promise<T> {
-    const run = () =>
-      job().catch((thrown) => {
-        const { code, message, hint, data } = toCliError(thrown);
-        throw new CliError(code, message, hint ?? HINTS[code] ?? "Nothing was published.", data);
-      });
-    if (this.params.dryRun) return run();
+    if (this.params.dryRun) return job();
     const own = lanes.get(this.session) ?? new Lanes();
     lanes.set(this.session, own);
-    return own.run(key, run);
+    return own.run(key, job);
   }
 
   /**
@@ -321,7 +347,7 @@ export class Write {
         `${[...new Set(cut.map(({ relay }) => relay))].join(", ")} has more events than can be read, so what this ` +
           "depends on may be missing; nothing was published",
         "Somebody with a say here publishes very many events. Use relays that hold fewer of them. A problem's owner can " +
-          "always take a maintainer's say away with `nostrocket problem maintainers remove`.",
+          "always take a maintainer's say away with `nostrocket problem maintainers remove PROBLEM NPUB`.",
         details,
       );
     }

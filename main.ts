@@ -82,7 +82,9 @@ if (import.meta.main) {
     await nostrocket.parse(checkArguments(nostrocket, Deno.args));
   } catch (error) {
     const usage = error instanceof ValidationError;
-    if (usage) error.message = plainMessage(error.message);
-    Deno.exit(reportError(error, Deno.args.includes("--json"), usage ? EXIT.USAGE : EXIT.ERROR));
+    if (!usage) Deno.exit(reportError(error, Deno.args.includes("--json")));
+    error.message = plainMessage(error.message);
+    const help = `\`${(error.cmd ?? nostrocket).getPath()} --help\` shows how it is used, with examples.`;
+    Deno.exit(reportError(error, Deno.args.includes("--json"), EXIT.USAGE, help));
   }
 }

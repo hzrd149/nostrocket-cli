@@ -186,7 +186,8 @@ Deno.test("an empty relay is an empty answer, not an error", LOOSE, async () => 
   await using relay = TestRelay.start();
   await using home = await TestHome.create([relay]);
   const { result, warnings } = await home.call("problem.list", {});
-  expect([result, warnings]).toEqual([{ total: 0, problems: [] }, []]);
+  const freshness = { at: expect.any(Number), complete: true };
+  expect([result, warnings]).toEqual([{ freshness, total: 0, problems: [] }, []]);
 });
 
 Deno.test("a hung or refusing relay is reported and does not hold up the others", LOOSE, async () => {

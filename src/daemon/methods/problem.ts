@@ -37,7 +37,7 @@ import {
   startable,
   statusOf,
 } from "../dto.ts";
-import type { Handlers } from "../main.ts";
+import type { ReadHandlers } from "../main.ts";
 import { onlyProject } from "../here.ts";
 import { indexRockets, problemRepositories, problemRockets } from "../ownership.ts";
 import { parseKey, Reader, requireIdentity, type Scope } from "../resolve.ts";
@@ -104,7 +104,7 @@ function shared<R extends ProblemRow>(snapshot: Snapshot, { rocket, top }: Scope
 /** Comments and solutions a reply can point at. */
 const threadIds = (list: readonly ProblemAction[] | undefined) => new Set((list ?? []).map((action) => action.id));
 
-export function problemHandlers(session: SessionAccess): Handlers {
+export function problemHandlers(session: SessionAccess): ReadHandlers {
   const me = () => session.signerStatus().pubkey;
 
   async function list(

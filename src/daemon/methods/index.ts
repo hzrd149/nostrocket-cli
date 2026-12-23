@@ -1,4 +1,5 @@
 import type { Handlers } from "../main.ts";
+import { reading } from "../freshness.ts";
 import type { SessionControl } from "../session.ts";
 import { configHandlers } from "./config.ts";
 import { meritWriteHandlers } from "./merit-write.ts";
@@ -18,8 +19,7 @@ export function sessionHandlers(session: SessionControl): Handlers {
   return {
     ...signerHandlers(session),
     ...configHandlers(session),
-    ...problemHandlers(session),
-    ...rocketHandlers(session),
+    ...reading({ ...problemHandlers(session), ...rocketHandlers(session) }),
     ...writing({
       ...problemWriteHandlers(session),
       ...rocketWriteHandlers(session),

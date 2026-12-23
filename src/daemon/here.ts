@@ -16,7 +16,7 @@ import type { Snapshot } from "./view.ts";
 const MAX_CANDIDATES = 20;
 const MAX_PROBLEMS = 5;
 
-type Context = Pick<HandlerContext, "warn" | "progress" | "signal">;
+type Context = Pick<HandlerContext, "warn" | "report" | "progress" | "signal">;
 
 /** A match, and what {@link Reader.scope} takes to get to it. */
 interface Candidate {
@@ -245,8 +245,8 @@ function fromRemotes(snapshot: Snapshot, { git, remotes }: Checkout): Omit<Found
 async function find(feed: Feed, options: ReadOptions, here: Checkout, ctx: Context): Promise<Found> {
   await feed.read(options, ctx);
   const look = async (): Promise<Found> => {
-    // Offline, so that looking up what the project file names asks nobody. The read above warned about the cache.
-    const reader = await Reader.open(feed, { offline: true }, { ...ctx, warn: () => {} });
+    // Offline, so that looking up what the project file names asks nobody. The read above said how fresh the cache is.
+    const reader = await Reader.open(feed, { offline: true }, { ...ctx, warn: () => {}, report: undefined });
     const { project } = here;
     return {
       reader,
@@ -257,6 +257,7 @@ async function find(feed: Feed, options: ReadOptions, here: Checkout, ctx: Conte
   if (found.candidates.length || options.offline) return found;
   // The relays may not have answered since the daemon started.
   const { any, missing } = await feed.heard(ctx);
+  ctx.report?.(await feed.reading(options));
   const again = await look();
   if (again.candidates.length || !missing.length) return again;
   if (!any) {

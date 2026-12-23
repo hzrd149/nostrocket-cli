@@ -77,7 +77,10 @@ const TOOLS: Record<string, (command: Command) => ToolCall> = {
   "problem accept": review("accept_solution"),
   "merit list": ({ options: { rocket }, common }) => ({ tool: "merit_requests", arguments: { rocket, ...common } }),
   "merit show": ({ operands: [request], common }) => ({ tool: "merit_requests", arguments: { request, ...common } }),
-  "rocket list": ({ common }) => ({ tool: "rockets", arguments: common }),
+  "rocket list": ({ options: { limit }, common }) => ({
+    tool: "rockets",
+    arguments: { limit: limit === undefined ? undefined : Number(limit), ...common },
+  }),
   "rocket show": rocket(),
   "rocket history": rocket("history"),
   "product list": trade("products"),

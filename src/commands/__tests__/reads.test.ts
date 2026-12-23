@@ -26,7 +26,8 @@ function world() {
   const rocket = rocketEvent(owner, { name: "Test", problem: top, at: NOW - 900 });
   const says = (content: string, at = Math.floor(Date.now() / 1000)) =>
     actionEvent(testKey(), problemAt(owner.pubkey, id("bbbb")), leaf.id, { content, at });
-  return { owner, says, events: [root, leaf, other, rocket] };
+  const bare = rocketEvent(owner, { name: "Bare", at: NOW - 900 });
+  return { owner, says, events: [root, leaf, other, rocket, bare] };
 }
 
 /** Collects the JSON lines a running command prints. */
@@ -54,6 +55,9 @@ Deno.test(
     await cli.run(["problem", "list"]);
     const next = await cli.json(["next", "--rocket", "Test"]);
     expect([next.total, next.problems[0].id]).toEqual([1, id("bbbb")]);
+    expect(next.freshness).toEqual({ at: expect.any(Number), complete: true });
+    const bare = await cli.run(["next", "--rocket", "Bare", "--json"]);
+    expect([bare.code, bare.out, JSON.parse(bare.err).error.code]).toEqual([1, "", "ROCKET_HAS_NO_TREE"]);
     for (
       const args of [
         ["problem", "list"],
@@ -86,6 +90,7 @@ Deno.test(
     await cli.run(["daemon", "stop"]);
     const offline = await cli.run(["problem", "list", "--offline", "--json"]);
     expect([offline.code, JSON.parse(offline.out).total]).toEqual([0, 3]);
+    expect(JSON.parse(offline.out).freshness).toEqual({ at: expect.any(Number), complete: false, offline: true });
     expect(offline.err.trim().split("\n").map((line) => JSON.parse(line).warning)).toEqual([
       expect.stringContaining("offline"),
     ]);

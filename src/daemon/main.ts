@@ -4,7 +4,7 @@ import { tryConnect } from "../rpc/connect.ts";
 import { aborted$ } from "../reactive.ts";
 import { redact } from "../redact.ts";
 import { CliError } from "../rpc/errors.ts";
-import type { MethodName, Params, Result } from "../rpc/methods.ts";
+import type { Declared, MethodName, Params, ReadName, Result } from "../rpc/methods.ts";
 import type { DaemonStatus } from "../rpc/types.ts";
 import { VERSION } from "../version.ts";
 import { SourceWatch } from "../source.ts";
@@ -18,6 +18,11 @@ export type MethodHandler<M extends MethodName> = (
 
 /** A partial handler table; each daemon feature contributes one. */
 export type Handlers = { [M in MethodName]?: MethodHandler<M> };
+
+/** Handlers of methods that read, whose `freshness` is still to be added by `reading()`. */
+export type ReadHandlers = {
+  [M in ReadName]?: (params: Params<M>, ctx: HandlerContext) => Promise<Declared[M]["result"]>;
+};
 
 /** The part of the status that the session knows. */
 export type SessionStatus = Pick<DaemonStatus, "signer" | "relays" | "events" | "storeError">;

@@ -281,6 +281,26 @@ nostrocket next --rocket Routstr --limit 1 --json
 nostrocket watch --for-me --cursor inbox --once --timeout 10m --json
 ```
 
+What a read prints begins with `freshness`: whether you can trust the answer, or that something is not in it.
+
+```json
+{"freshness":{"at":1798037265,"complete":true},"total":12}
+{"freshness":{"at":1798037265,"complete":false,"gaps":{"wss://relay.example.com/":"failed"}},"total":9}
+```
+
+With `complete` true, every configured relay has answered everything, and nothing was left out. Otherwise something may
+be missing or old, and the other fields say why. The same is on standard error as warnings, in words.
+
+| Field | Meaning |
+|---|---|
+| `at` | When a relay last confirmed the data, in unix seconds. Without it, no relay was ever read to the end |
+| `gaps` | Relays that may have more: `failed` (unreachable, silent or refusing everything), `loading` (no full answer yet), `refused` (refused a part) or `truncated` (has more than can be read) |
+| `offline` | You asked for `--offline`, so no relay was contacted for this |
+| `cacheFull` | The cache is full, so events were left out |
+| `outdated` | The rocket has a newer state, which is too large to read |
+
+After `failed` or `loading`, `--refresh` asks the relays again and waits for them.
+
 `--cursor` remembers the position, so the next run continues where this one stopped. The cursors of the MCP server's
 `wait_for_events` may repeat some events after that server restarts; go by their `id`. An event with `changedUnknown`
 changed a problem or rocket whose earlier version no relay has, so nobody can tell what changed.
@@ -289,16 +309,18 @@ Exit codes: 0 done, 1 the command failed and standard error has the reason, 2 th
 --timeout` was listening and nothing happened, which is no error. When the relays or the daemon could not be reached it
 exits with 1 instead, because something may have happened.
 
-An error looks like this. Act on `code`, not on the message:
+An error looks like this. Act on `code`, not on the message. `hint` says what to do next, with the command if there is
+one:
 
 ```json
-{"error":{"code":"NO_SIGNER","message":"No signer is configured","hint":"Run `nostrocket signer login` …"}}
+{"error":{"code":"NO_SIGNER","message":"No signer is configured","hint":"Run `nostrocket signer login` (remote signer app), …"}}
 ```
 
 | Code | Meaning |
 |---|---|
 | `BAD_REQUEST`, `INVALID_TRANSITION` | The request makes no sense, or the problem's status does not allow it |
 | `NOT_FOUND`, `AMBIGUOUS` | Nothing matches (the message names relays that did not answer and may have it), or several things do (listed in `details`) |
+| `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem, so there is no tree to list. Another spelling will not help: pick another rocket, or use `--all-trees` |
 | `NO_SIGNER`, `NOT_READY`, `SIGNER_EXISTS` | No signer yet, it is still connecting, or there is one already |
 | `PERMISSION`, `CONFIRM_REQUIRED` | Your key may not do this, or it needs `--yes` |
 | `CONFLICT` | Something changed, somebody else holds it, or another key would sign. Read again, then decide |
