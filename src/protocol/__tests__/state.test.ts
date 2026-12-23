@@ -407,6 +407,49 @@ Deno.test("deletions: only the author's, and only at or after the head", () => {
   });
 });
 
+Deno.test("deletions: a problem without any revision left stays where it last was", () => {
+  const [before, last, side, leaf] = ["3", "4", "5", "6"].map((id) => problem(OWNER, id)) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const first = revision(CHILD, { at: 10, parents: [before] });
+  const second = revision(CHILD, { at: 20, parents: [last], previous: first });
+  const remove = (...targets: NostrEvent[]) => event(5, OWNER, 40, targets.map(({ id }) => ["e", id]));
+  const others = [root, revision(before), revision(last), revision(side), revision(leaf, { parents: [CHILD] })];
+  const places = (events: NostrEvent[]) => {
+    const states = [events, events.toReversed()].map((list) => build([...others, ...list]));
+    const found = states.map((state) =>
+      [before, last, side].filter((parent) => children(state, parent).some((item) => item.coordinate === CHILD))
+    );
+    expect(found[0]).toEqual(found[1]);
+    return { state: states[0]!, under: found[0] };
+  };
+  const { state, under } = places([first, second, remove(first, second)]);
+  expect(state.problems.get(CHILD)!.resolution).toEqual({ state: "unresolved", reason: "deleted" });
+  expect(under).toEqual([last]);
+  expect([statusCounts(state, before), statusCounts(state, last)]).toMatchObject([
+    { open: 1, unresolved: 0 },
+    { open: 2, unresolved: 1 },
+  ]);
+  // It and the living problem below it are still found from the root.
+  expect(descendants(state, ROOT).map((item) => item.coordinate)).toContain(leaf);
+  expect(detached(state, ROOT)).toEqual([]);
+
+  // An old place no longer makes a loop.
+  const under6 = revision(CHILD, { at: 10, parents: [leaf] });
+  const out = revision(CHILD, { at: 20, parents: [last], previous: under6 });
+  expect(places([under6, out, remove(under6, out)]).state.problems.get(CHILD)!.warnings).not.toContain("cycle");
+
+  // A tie is shown in every place it may be in, without those of deleted revisions.
+  const third = revision(CHILD, { at: 20, parents: [side], previous: first });
+  expect(places([first, second, third]).under).toEqual([last, side]);
+  expect(places([first, second, third, remove(first)]).under).toEqual([last, side]);
+  expect(places([first, second, third, remove(second)]).under).toEqual([side]);
+  expect(places([first, second, third, remove(first, second, third)]).under).toEqual([last, side]);
+});
+
 Deno.test("the order of events does not change the result", () => {
   const genesis = revision(CHILD, { at: 10, maintainers: [MAINTAINER] });
   const next = revision(CHILD, { by: MAINTAINER, at: 20, previous: genesis, maintainers: [MAINTAINER] });

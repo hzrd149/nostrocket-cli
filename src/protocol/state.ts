@@ -99,7 +99,10 @@ export interface ProblemNode {
   maintainers: string[];
   /** Parents named by the head. Some may not be held. */
   parents: string[];
-  /** Coordinates whose head, or tied heads, name this problem as a parent within the same tree. */
+  /**
+   * Coordinates whose head, or tied heads, name this problem as a parent within the same tree. Where every trusted
+   * revision was deleted, what was the head before counts.
+   */
   children: string[];
   /** First event of this problem, as the owner's oldest held event establishes it. */
   genesisId?: string;
@@ -143,7 +146,8 @@ export const ANCESTRY_LIMIT = 1000;
 interface Place {
   coordinate: string;
   owner: string;
-  held: boolean;
+  /** An event signed by the owner is held. Without one, `root` is only what somebody claims. */
+  proven: boolean;
   root?: string;
   /** Places its verified head hangs from. Absent until that is settled. */
   above?: readonly Place[];
@@ -236,8 +240,11 @@ function ownerMaintainers(owned: readonly ProblemRevision[]): string[] {
   return latest.maintainers.filter((key) => tied.every((revision) => revision.maintainers.includes(key)));
 }
 
-/** Whether a place can be an ancestor in this tree. One that is not held cannot be checked, so its owner stands. */
-const inTree = (place: Place, root: string | undefined): boolean => !place.held || place.root === root;
+/**
+ * Whether a place can be an ancestor in this tree. Only its owner can say that it is in another: without an event of
+ * theirs its owner stands, whatever others claim about it, and nothing above it counts.
+ */
+const inTree = (place: Place, root: string | undefined): boolean => !place.proven || place.root === root;
 
 /** Owners of the given parents and of what is above them, up to the limit. Runs while the tree is being settled. */
 function* ownersAbove(parents: readonly Place[], root: string | undefined): Walk<Set<string>> {
@@ -287,6 +294,33 @@ function searchAbove(from: Place, visit: (place: Place) => boolean): boolean {
   return cut;
 }
 
+/** Where trusted revisions of one second put a problem: the parents in each of `heads`. */
+interface Assignment {
+  at: number;
+  /** Whether `heads` still stand. If not, every such revision so far was deleted. */
+  live: boolean;
+  /** More than one when they are tied. */
+  heads: readonly ProblemRevision[];
+  /** Whether a key owns an ancestor under every one of them, as far as worked out. */
+  standing: Map<string, boolean>;
+}
+
+/**
+ * What applies after the trusted revisions of one more second. A deleted one moves nothing and takes no part in a tie,
+ * as for the head. Only while there has been no other does it still show who had standing.
+ */
+function assign(
+  before: Assignment | undefined,
+  at: number,
+  revisions: readonly ProblemRevision[],
+  deletions: DeletionIndex,
+): Assignment {
+  const left = revisions.filter((revision) => !revisionDeletion(deletions, revision.event));
+  const live = left.length > 0;
+  if (!live && before?.live) return before;
+  return { at, live, heads: selectHead(live ? left : revisions), standing: new Map() };
+}
+
 function* trustMaintainers(group: Group, isRoot: boolean, context: Context): Walk<Trust> {
   const { owner, byId } = group;
   const genesisId = ownerGenesis(group.owned);
@@ -307,9 +341,10 @@ function* trustMaintainers(group: Group, isRoot: boolean, context: Context): Wal
   const times = new Map<string, number>();
   let maintainers = new Set<string>();
   let ownerAt = -1;
-  let latest: ProblemRevision | undefined;
-  /** Latest revision by the owner or a maintainer. Unlike an ancestor's, their moves take away a parent's rights. */
-  let binding: { revision: ProblemRevision; at: number } | undefined;
+  /** By the latest trusted revisions, whoever signed them. */
+  let latest: Assignment | undefined;
+  /** By the latest of the owner and maintainers. Unlike an ancestor's, their moves take away a parent's rights. */
+  let binding: Assignment | undefined;
   // Revisions mostly keep their parents, so search once per set of parents.
   const above = new Map<string, Set<string>>();
   function* ownsAncestor(key: string, of: ProblemRevision): Walk<boolean> {
@@ -321,46 +356,89 @@ function* trustMaintainers(group: Group, isRoot: boolean, context: Context): Wal
     if (!owners) above.set(parents, owners = yield* ownersAbove(of.parents.map(context.place), group.root));
     return owners.has(key);
   }
+  function* ownsAncestorOfAll(key: string, { heads, standing }: Assignment): Walk<boolean> {
+    let stands = standing.get(key);
+    if (stands === undefined) {
+      stands = true;
+      for (const head of heads) if (!(stands = yield* ownsAncestor(key, head))) break;
+      standing.set(key, stands);
+    }
+    return stands;
+  }
   function* mayActAsAncestor(revision: ProblemRevision): Walk<boolean> {
     const key = revision.author;
     if (isRoot || !context.parentOwners.has(key)) return false;
     const cited = revision.previousIds.flatMap((id) => trusted.get(id) ?? []);
     if (!cited.length) {
-      return (binding !== undefined && (yield* ownsAncestor(key, binding.revision))) ||
-        (latest !== undefined && (yield* ownsAncestor(key, latest)));
+      return (binding !== undefined && (yield* ownsAncestorOfAll(key, binding))) ||
+        (latest !== undefined && (yield* ownsAncestorOfAll(key, latest)));
     }
     for (const previous of cited) if (!(yield* ownsAncestor(key, previous))) return false;
+    if (!binding?.live) return true;
     // Building on an old revision does not undo a move the owner or a maintainer has made since.
-    const since = binding && cited.some((previous) => times.get(previous.id)! < binding!.at);
-    return !since || (yield* ownsAncestor(key, binding!.revision));
-  }
-
-  for (const { revision, at } of timeline) {
-    const listed = revision.maintainers;
-    let binds = true;
-    if (revision.author === owner) {
-      const previous = maintainers;
-      maintainers = new Set(at === ownerAt ? listed.filter((key) => previous.has(key)) : listed);
-      ownerAt = at;
-    } else {
-      binds = maintainers.has(revision.author);
-      if (!binds && !(yield* mayActAsAncestor(revision))) continue;
-      const differs = (claimed: string | undefined, known: string | undefined) => claimed && known && claimed !== known;
-      if (
-        differs(revision.root, group.root) || differs(revision.genesisId, genesisId) ||
-        differs(revision.rootGenesisId, rootGenesisId)
-      ) {
-        warnings.add("identity-altered");
-        continue;
-      }
-      if (listed.length !== maintainers.size || listed.some((key) => !maintainers.has(key))) {
-        warnings.add("maintainer-list-altered");
+    const { at, heads } = binding;
+    if (cited.some((previous) => times.get(previous.id)! < at)) return yield* ownsAncestorOfAll(key, binding);
+    // Nor does building on one of several tied revisions settle the tie for those who have no say under the others.
+    if (cited.some((previous) => times.get(previous.id) === at)) {
+      for (const head of heads) {
+        if (cited.some((previous) => previous.id === head.id || previous.previousIds.includes(head.id))) continue;
+        if (!(yield* ownsAncestor(key, head))) return false;
       }
     }
+    return true;
+  }
+  const trust = (revision: ProblemRevision, at: number) => {
     trusted.set(revision.id, revision);
     times.set(revision.id, at);
-    latest = revision;
-    if (binds) binding = { revision, at };
+  };
+  const differs = (claimed: string | undefined, known: string | undefined) => claimed && known && claimed !== known;
+  /** Whether a revision by another key than the owner's leaves alone what never changes. */
+  const keepsIdentity = (revision: ProblemRevision): boolean => {
+    if (
+      differs(revision.root, group.root) || differs(revision.genesisId, genesisId) ||
+      differs(revision.rootGenesisId, rootGenesisId)
+    ) {
+      warnings.add("identity-altered");
+      return false;
+    }
+    const listed = revision.maintainers;
+    if (listed.length !== maintainers.size || listed.some((key) => !maintainers.has(key))) {
+      warnings.add("maintainer-list-altered");
+    }
+    return true;
+  };
+
+  // One second at a time, first the owner, then maintainers, then everybody else, who is judged by what the former
+  // decided. Within a second IDs give the only order, and that must not decide who has a say.
+  for (let next = 0; next < timeline.length;) {
+    const { at } = timeline[next]!;
+    const bound: ProblemRevision[] = [];
+    const others: ProblemRevision[] = [];
+    for (; timeline[next]?.at === at; next++) {
+      const { revision } = timeline[next]!;
+      if (revision.author === owner) {
+        const listed = revision.maintainers;
+        const previous = maintainers;
+        maintainers = new Set(at === ownerAt ? listed.filter((key) => previous.has(key)) : listed);
+        ownerAt = at;
+      } else if (!maintainers.has(revision.author)) {
+        others.push(revision);
+        continue;
+      } else if (!keepsIdentity(revision)) continue;
+      trust(revision, at);
+      bound.push(revision);
+    }
+    if (bound.length) {
+      binding = assign(binding, at, bound, context.deletions);
+      latest = assign(latest, at, bound, context.deletions);
+    }
+    const accepted: ProblemRevision[] = [];
+    for (const revision of others) {
+      if (!(yield* mayActAsAncestor(revision)) || !keepsIdentity(revision)) continue;
+      trust(revision, at);
+      accepted.push(revision);
+    }
+    if (accepted.length) latest = assign(latest, at, [...bound, ...accepted], context.deletions);
   }
   return { trusted: [...trusted.values()], ...(genesisId ? { genesisId } : {}), warnings: [...warnings] };
 }
@@ -405,7 +483,7 @@ function* resolveProblem(group: Group, context: Context): Walk<Resolved> {
   const { authority, deletions } = context;
   const isRoot = group.root === group.coordinate;
   const editors = authority?.kind === "editors" && !isRoot ? authority.editors : undefined;
-  const verified = group.owned.length > 0;
+  const verified = group.proven;
   let trust: Trust;
   if (editors && (verified || group.usable.some((revision) => editors.has(revision.author)))) {
     trust = trustEditors(group, editors);
@@ -583,7 +661,7 @@ export function buildProblemState(
     if (!group) {
       groups.set(
         coordinate,
-        group = { coordinate, owner, held: true, revisions: [], byId: new Map(), usable: [], owned: [] },
+        group = { coordinate, owner, proven: false, revisions: [], byId: new Map(), usable: [], owned: [] },
       );
     }
     if (group.byId.has(revision.id)) continue;
@@ -616,6 +694,7 @@ export function buildProblemState(
       unowned.push(group);
       continue;
     }
+    group.proven = true;
     group.root = owned.find((revision) => revision.root)?.root;
     if (!group.root && !owned.at(-1)!.parents.length) group.root = group.coordinate;
     if (group.root === group.coordinate) roots.push(group.coordinate);
@@ -632,7 +711,7 @@ export function buildProblemState(
   const place = (coordinate: string): Place => {
     let found = groups.get(coordinate) ?? absent.get(coordinate);
     if (!found) {
-      absent.set(coordinate, found = { coordinate, owner: coordinateOwner(coordinate), held: false, above: [] });
+      absent.set(coordinate, found = { coordinate, owner: coordinateOwner(coordinate), proven: false, above: [] });
     }
     return found;
   };
@@ -722,7 +801,7 @@ export function buildProblemState(
       problemId: coordinate.slice(-64),
       ...(group.root ? { root: group.root } : {}),
       isRoot,
-      proven: group.owned.length > 0,
+      proven: group.proven,
       resolution,
       ...(head ? { head } : {}),
       candidates,
@@ -742,8 +821,11 @@ export function buildProblemState(
 
   for (const node of problems.values()) {
     if (node.isRoot) continue;
-    // Tied heads still show where the problem hangs. Revisions nobody with standing signed do not.
-    const sources = node.head ? [node.head] : node.candidates.filter((item) => node.trusted.has(item.id));
+    // Tied heads still show where the problem hangs, and one without any revision left stays where it last was, so that
+    // the problems below it can still be found. Revisions nobody with standing signed show nothing.
+    const { resolution } = node;
+    const tied = resolution.state === "unresolved" && resolution.reason === "tied-heads";
+    const sources = node.head ? [node.head] : tied ? node.candidates : selectHead([...node.trusted.values()]);
     for (const parent of new Set(sources.flatMap((item) => item.parents))) {
       const above = problems.get(parent);
       if (above && above.root === node.root) above.children.push(node.coordinate);

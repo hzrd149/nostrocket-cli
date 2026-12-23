@@ -32,7 +32,8 @@ function ownsAncestor(state: ProblemState, node: ProblemNode, key: string, excep
     return node.proven && candidates.every(({ parents }) =>
       parents.some((parent) => {
         const above = state.problems.get(parent);
-        if (above && above.root !== node.root) return false;
+        // As in `buildProblemState`, only the parent's own owner can say that it is in another tree.
+        if (above?.proven && above.root !== node.root) return false;
         return coordinateOwner(parent) === key || isAncestorOwner(state, parent, key);
       })
     );

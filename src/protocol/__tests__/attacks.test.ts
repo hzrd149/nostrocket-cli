@@ -19,6 +19,7 @@ import {
   parseRocket,
   permissions,
   type ProblemNode,
+  settlePermission,
   walkTree,
 } from "../mod.ts";
 import {
@@ -432,5 +433,180 @@ Deno.test("scale: a crafted chain that forces a search at every link stays fast"
     actionable(state, indexActions([]), CLOCK);
     expect([...walkTree(state, ROOT)].length).toBeGreaterThan(depth);
     expect(performance.now() - start).toBeLessThan(8000); // About 1.5 s; without the limit, over 20 s.
+  }
+});
+
+/** The events in several orders: as given, reversed, and shuffled the same way in every run. */
+function orders(events: NostrEvent[]): NostrEvent[][] {
+  let seed = 1;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const shuffled = Array.from({ length: 8 }, () => {
+    const list = [...events];
+    for (let index = list.length - 1; index > 0; index--) {
+      const other = Math.floor(random() * (index + 1));
+      [list[index], list[other]] = [list[other]!, list[index]!];
+    }
+    return list;
+  });
+  return [events, events.toReversed(), ...shuffled];
+}
+
+/** The title of the problem's head, or why it has none, which must not depend on the order of the events. */
+function outcome(events: NostrEvent[]): string {
+  const seen = new Set(
+    orders(events).map((list) => {
+      const { head, resolution } = node(list);
+      return head?.title ?? (resolution.state === "unresolved" ? resolution.reason : "");
+    }),
+  );
+  expect(seen.size).toBe(1);
+  return [...seen][0]!;
+}
+
+Deno.test("ancestry: a stranger's claim about a parent that is not held takes nobody's rights away", () => {
+  const parent = problem(EDITOR, "3");
+  const first = revision(PROBLEM, { at: 10, title: "First", parents: [parent] });
+  const by = (key: string) =>
+    revision(PROBLEM, { by: key, at: 20, title: "Edited", previous: first, parents: [parent] });
+  const claim = (input: { root?: string; parents: string[]; at?: number }) =>
+    revision(parent, { by: OUTSIDER, at: 5, maintainers: [OUTSIDER], ...input });
+  const mine = revision(problem(OUTSIDER, "8"), { at: 2 });
+  const claims = [
+    claim({ root: theirTree, parents: [theirTree] }),
+    claim({ root: theirTree, parents: [theirTree], at: FAR }),
+    claim({ parents: [problem(OUTSIDER, "8")] }),
+  ];
+  for (const forged of claims) {
+    const around = [...theirs, mine, forged, first];
+    expect(outcome([...around, by(EDITOR)])).toBe("Edited");
+    const state = build([root, ...around]);
+    const may = (key: string) => permissions(state, state.problems.get(PROBLEM)!, key).canRevise;
+    expect([may(EDITOR), may(OUTSIDER), may(ROOT_OWNER)]).toEqual([true, false, false]);
+    expect(ancestorOwners(state, PROBLEM)).toEqual([EDITOR]);
+    // The claim gives its author, and the owner of the tree it names, nothing.
+    expect(outcome([...around, by(OUTSIDER)])).toBe("First");
+    expect(outcome([...around, by(ROOT_OWNER)])).toBe("First");
+
+    // The same holds for settling a tie.
+    const tie = ["L", "R"].map((title) => revision(PROBLEM, { at: 20, title, previous: first, parents: [parent] }));
+    const tied = build([root, ...around, ...tie]);
+    const settles = (key: string) => settlePermission(tied, tied.problems.get(PROBLEM)!, key).allowed;
+    expect([settles(EDITOR), settles(OUTSIDER), settles(ROOT_OWNER)]).toEqual([true, false, false]);
+  }
+  // The parent's own owner can put it in another tree.
+  const elsewhere = revision(parent, { at: 5, root: theirTree, parents: [theirTree] });
+  expect(outcome([...theirs, elsewhere, first, by(EDITOR)])).toBe("First");
+});
+
+const [LEFT, RIGHT] = [problem(EDITOR, "3"), problem(OUTSIDER, "4")];
+/** Two parents with different owners, and a problem that its owner moved below each in the same second. */
+function tiedMoves(sides: ("L" | "R")[]) {
+  const first = revision(PROBLEM, { at: 10, parents: [LEFT, RIGHT], maintainers: [MAINTAINER] });
+  const moves = sides.map((title) =>
+    revision(PROBLEM, {
+      at: 20,
+      title,
+      previous: first,
+      parents: [title === "L" ? LEFT : RIGHT],
+      maintainers: [MAINTAINER],
+    })
+  );
+  const at = (title: string) => moves[sides.indexOf(title as "L")]!;
+  const events = [revision(LEFT, { at: 2 }), revision(RIGHT, { at: 2 }), first, ...moves];
+  const next = (by: string, previous: (NostrEvent | string)[], parents = [LEFT]) =>
+    revision(PROBLEM, { by, at: 30, title: "Next", previous, parents, maintainers: [MAINTAINER] });
+  return { first, left: at("L"), right: at("R"), events, next };
+}
+
+Deno.test("ties: the owner of a parent in only one of the tied revisions settles nothing", () => {
+  // Whichever has the greater ID.
+  for (const sides of [["L", "R"], ["R", "L"]] as ("L" | "R")[][]) {
+    const { first, left, right, events, next } = tiedMoves(sides);
+    expect(outcome(events)).toBe("tied-heads");
+    const state = build([root, ...events]);
+    for (const key of [EDITOR, OUTSIDER]) {
+      expect(settlePermission(state, state.problems.get(PROBLEM)!, key).allowed).toBe(false);
+      for (const previous of [[], [hex("9")], [first], [left], [right], [left, right]]) {
+        expect(outcome([...events, next(key, previous)])).toBe("tied-heads");
+      }
+    }
+    // Who may revise it under both still can, also where what they built on is not held.
+    for (const key of [OWNER, MAINTAINER, ROOT_OWNER]) {
+      for (const previous of [[], [hex("9")], [left], [left, right]]) {
+        expect(outcome([...events, next(key, previous)])).toBe("Next");
+      }
+    }
+    // Once it is settled, only the parent it was settled on counts.
+    for (const key of [OWNER, MAINTAINER, ROOT_OWNER]) {
+      const merge = next(key, [left, right]);
+      const after = (by: string) =>
+        revision(PROBLEM, { by, at: 40, title: "After", previous: merge, parents: [LEFT], maintainers: [MAINTAINER] });
+      expect(outcome([...events, merge, after(EDITOR)])).toBe("After");
+      expect(outcome([...events, merge, after(OUTSIDER)])).toBe("Next");
+    }
+    // So it does when the owner withdraws the other one.
+    const withdrawn = event(5, OWNER, 25, [["e", right.id]]);
+    for (const previous of [[left], [hex("9")]]) {
+      expect(outcome([...events, withdrawn, next(EDITOR, previous)])).toBe("Next");
+      expect(outcome([...events, withdrawn, next(OUTSIDER, previous)])).toBe("L");
+    }
+  }
+});
+
+Deno.test("ties: a move that builds on another of the same second is no tie", () => {
+  for (const order of [0, 1]) {
+    const ids = [nextId(), nextId()];
+    const { first, events, next } = tiedMoves([]);
+    const move = (parent: string, previous: NostrEvent, index: number) => ({
+      ...revision(PROBLEM, { at: 20, title: "Moved", previous, parents: [parent], maintainers: [MAINTAINER] }),
+      id: ids[index]!,
+    });
+    const left = move(LEFT, first, order);
+    const right = move(RIGHT, left, 1 - order);
+    const moved = [...events, left, right];
+    for (const previous of [[right], [hex("9")]]) {
+      expect(outcome([...moved, next(OUTSIDER, previous, [RIGHT])])).toBe("Next");
+      expect(outcome([...moved, next(EDITOR, previous)])).toBe("Moved");
+    }
+  }
+});
+
+Deno.test("ties: a maintainer's move counts before what an ancestor's owner published in the same second", () => {
+  for (const order of [0, 1]) {
+    const ids = [nextId(), nextId()];
+    const events = [revision(LEFT, { at: 2 }), revision(RIGHT, { at: 2 })];
+    const first = revision(PROBLEM, { at: 10, parents: [LEFT], maintainers: [MAINTAINER] });
+    const at = (by: string, title: string, parent: string, id: string) => ({
+      ...revision(PROBLEM, { by, at: 20, title, previous: first, parents: [parent], maintainers: [MAINTAINER] }),
+      id,
+    });
+    const move = at(MAINTAINER, "Moved", RIGHT, ids[order]!);
+    expect(outcome([...events, first, move, at(EDITOR, "Kept", LEFT, ids[1 - order]!)])).toBe("Moved");
+    // One who is above both places does tie with it.
+    expect(outcome([...events, first, move, at(ROOT_OWNER, "Kept", LEFT, ids[1 - order]!)])).toBe("tied-heads");
+  }
+});
+
+Deno.test("deletion: a move that was withdrawn takes no rights away, and hides no tie before it", () => {
+  const { first, left, events, next } = tiedMoves(["L", "R"]);
+  const settled = events.slice(0, 3);
+  const move = revision(PROBLEM, { at: 25, title: "Moved", previous: first, maintainers: [MAINTAINER] });
+  const withdrawn = event(5, OWNER, 26, [["e", move.id]]);
+  expect(outcome([...settled, move, next(EDITOR, [first])])).toBe("Moved");
+  expect(outcome([...settled, move, withdrawn, next(EDITOR, [first])])).toBe("Next");
+  expect(outcome([...events, move, withdrawn, next(EDITOR, [left])])).toBe("tied-heads");
+  // With nothing else left, a deleted revision still shows who had a say.
+  const gone = event(5, OWNER, 40, [["e", first.id]]);
+  expect(outcome([...settled, gone, next(EDITOR, [hex("9")])])).toBe("Next");
+});
+
+Deno.test("ties: tied moves by an ancestor's owner do not shut out the owner of a parent", () => {
+  const { first, events, next } = tiedMoves([]);
+  const moves = ["1", "2"].map((title) =>
+    revision(PROBLEM, { by: ROOT_OWNER, at: 20, title, previous: first, maintainers: [MAINTAINER] })
+  );
+  // As with a single such move: only the owner and maintainers take a parent's rights away.
+  for (const moved of [moves.slice(1), moves]) {
+    expect(outcome([...events, ...moved, next(EDITOR, [first])])).toBe("Next");
   }
 });
