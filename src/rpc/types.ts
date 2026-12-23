@@ -154,17 +154,29 @@ export interface RepositoryMatch {
   matched: "coordinate" | "clone" | "web";
 }
 
+/**
+ * What ties the rocket's creator to the key that announced a repository. `announcer`: it is the same key. `maintainer`:
+ * the latest announcement known names the creator in its `maintainers` tag (NIP-34). `unproven`: neither, or there is no
+ * rocket. That is common for genuine projects, so it is no sign of a bad one.
+ *
+ * Nothing else is checked. None of these says that either key has a say over the code: anybody can announce any address,
+ * a stranger's own rocket and own announcement included. A tie only means that knowing one of the two keys is enough.
+ */
+export type CreatorLink = "announcer" | "maintainer" | "unproven";
+
 /** A project that a checkout may belong to, and why. Anybody can publish a rocket that names any repository. */
 export interface ProjectMatch {
   rocket?: Pick<RocketRow, "coordinate" | "name" | "creator">;
   /** The problem at the top of what is relevant here. */
   root?: ProblemRef;
-  /** Whether the rocket has authority over that problem. */
+  /** Whether the rocket has authority over that problem. A stranger's has it over the stranger's own. */
   governs: boolean;
   /** The rocket that has it instead. */
   governedBy?: string;
   /** What matched, unless a project file decided. */
   repositories?: RepositoryMatch[];
+  /** There whenever `repositories` is. Of several repositories the one with the weakest tie counts. */
+  creatorLink?: CreatorLink;
   /** The problems that name the repository, when the rocket itself does not. */
   problems?: Listing & { items: (ProblemRef & { by: string })[] };
   /** All of that in words. */
@@ -309,8 +321,10 @@ export interface ProblemDetail extends Omit<ProblemRow, "solutions" | "comments"
   revision?: string;
   revisedBy?: string;
   description?: string;
-  /** The description was cut; `--full` has all of it. */
+  /** The description was cut, which only happens to very long ones. */
   descriptionTruncated?: true;
+  /** The command that shows all of it. */
+  descriptionRest?: string;
   owner: string;
   maintainers?: string[];
   /** Keys the rocket lets revise this tree. They replace owner and maintainers, except at the root. */
@@ -422,6 +436,8 @@ export interface WorkNote {
     | "no-signer"
     | "cannot-claim"
     | "added-by-outsider"
+    /** No known chain of parents leads to the top of its tree, so nobody there is known to stand behind it. */
+    | "not-in-tree"
     | "no-repository"
     | "doubtful-repository"
     | "solutions-waiting"
@@ -485,6 +501,8 @@ export interface WorkContext {
 export interface NextList extends ProblemList {
   /** With `here`: the project that the checkout matched. */
   here?: ProjectMatch;
+  /** With `here`: the command to go on with, which keeps the project. `ID` stands for the `id` of a row. */
+  next?: string;
   /** How many problems could be started but do not pass the filters. `total` counts those that do. */
   filteredOut?: number;
   problems: WorkRow[];
@@ -525,15 +543,20 @@ export interface RocketRow {
   merits: string;
 }
 
+/**
+ * `whole`: the rocket's problem is the top of a tree; `nested`: it is inside a larger one; `not-found`: no relay has it;
+ * `none`: the rocket names no problem.
+ */
+export type RocketTree = "whole" | "nested" | "not-found" | "none";
+
 /** With `--stats`. */
 export interface RocketStats {
-  /**
-   * `whole`: its problem is the top of a tree; `nested`: it is inside a larger one; `not-found`: no relay has it;
-   * `none`: the rocket names no problem.
-   */
-  tree: "whole" | "nested" | "not-found" | "none";
+  tree: RocketTree;
   /** How many problems `next` finds in its tree. Absent when its problem was not found. */
   startable?: number;
+  /** For how many of those `context` lists code, whoever names it: what `next --has-repo` finds. Absent likewise. */
+  startableWithRepository?: number;
+  /** Whether the rocket itself names a repository. */
   hasRepository: boolean;
   /** Nobody with a say over the problem it is about vouches for it: it may be a stranger's. */
   unvouched?: true;
@@ -619,10 +642,14 @@ export interface ProblemContext {
   };
   /** The rocket that speaks for the tree; `rocket show` has more. */
   rocket?: GoverningRocket;
-  /** The rocket asked for, or else the project file's, whether or not it speaks for the tree. */
+  /** With `here`: the project that the checkout matched. */
+  here?: ProjectMatch;
+  /** The rocket asked for, or else that of `here` or the project file, whether or not it speaks for the tree. */
   selected?: SelectedRocket;
-  /** Why the rocket that a project file names is not there. Nothing else depends on it. */
+  /** Why there is none although `here` or a project file should give one. Nothing else depends on it. */
   unselected?: string;
+  /** What to know before you work on it, as `next` says it, without what a field here says already. */
+  notes?: WorkNote[];
   /** Other rockets about this problem, one above it or one below it. */
   related?: Listing & { items: RelatedRocket[] };
   /** Where the code is, from the problem, its ancestors, the rocket that governs and the one asked for. */
@@ -641,6 +668,7 @@ export interface RocketShow extends RocketRow {
   /** ID of its current state. */
   revision: string;
   deleted?: true;
+  tree: RocketTree;
   createdBlock?: number;
   problemTitle?: string;
   /** Problems in its tree by status. */

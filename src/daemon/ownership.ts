@@ -24,6 +24,7 @@ import type {
   RepositorySource,
   RocketRelation,
   RocketStats,
+  RocketTree,
   SelectedRocket,
   SourcedRepository,
 } from "../rpc/types.ts";
@@ -257,17 +258,39 @@ export function surroundings(
 }
 
 /**
- * How many problems at or below a coordinate can be started, by the rules of `next`; `undefined` when the problem is
- * not held. Each tree is counted once, however many rockets are about it.
+ * The problems at or below a coordinate that can be started, by the rules of `next`; `undefined` when the problem is
+ * not held. Each tree is searched once, however many rockets are about it.
  */
-export function startableCounter({ state, actions }: Snapshot, now: number): (top: string) => number | undefined {
-  const counts = new Map<string, number>();
+export function startableFinder(
+  { state, actions }: Snapshot,
+  now: number,
+): (top: string) => readonly ProblemNode[] | undefined {
+  const found = new Map<string, readonly ProblemNode[]>();
   return (top) => {
     if (!state.problems.has(top)) return undefined;
-    const count = counts.get(top) ?? actionable(state, actions, now, top).length;
-    counts.set(top, count);
-    return count;
+    const nodes = found.get(top) ?? actionable(state, actions, now, top).map(({ node }) => node);
+    found.set(top, nodes);
+    return nodes;
   };
+}
+
+/**
+ * Whether `next --rocket --has-repo` would keep a problem of a rocket's tree. `around` has no rocket selected, so that
+ * what is around a problem is looked up once for all rockets; the rules are those of {@link problemRepositories}.
+ */
+function hasCode(rocket: Rocket, { governing, repositories }: Surroundings): boolean {
+  if (rocket.repositories.length) return true;
+  // Another part of the project than the one that governs hides the code of its other parts.
+  return governing?.coordinate === rocket.coordinate
+    ? repositories.length > 0
+    : repositories.some(({ from }) => from.some(({ source }) => source !== "related"));
+}
+
+/** Where the tree of a rocket is. */
+export function rocketTree({ problems }: ProblemState, { problem }: Rocket): RocketTree {
+  if (!problem) return "none";
+  const node = problems.get(problem.coordinate);
+  return !node ? "not-found" : node.isRoot || !node.root ? "whole" : "nested";
 }
 
 /** What `rocket list --stats` adds to a row. */
@@ -275,20 +298,26 @@ export function rocketStats(
   { state }: Snapshot,
   rocket: Rocket,
   index: RocketIndex,
-  startable: (top: string) => number | undefined,
+  startable: (top: string) => readonly ProblemNode[] | undefined,
+  around: (node: ProblemNode) => Surroundings,
 ): RocketStats {
+  const tree = rocketTree(state, rocket);
   const hasRepository = rocket.repositories.length > 0;
   const top = rocket.problem?.coordinate;
-  if (!top) return { tree: "none", startable: 0, hasRepository };
-  const node = state.problems.get(top);
-  const count = startable(top);
+  if (!top) return { tree, startable: 0, startableWithRepository: 0, hasRepository };
+  const nodes = startable(top);
   const doubt = (other: Rocket) => isVouched(state, top, other) ? {} : { unvouched: true as const };
   const sharing = (index.get(top) ?? []).filter(({ coordinate }) => coordinate !== rocket.coordinate)
     .map((other) => ({ coordinate: other.coordinate, name: other.name, ...doubt(other) }))
     .sort((a, b) => Number("unvouched" in a) - Number("unvouched" in b) || compareText(a.coordinate, b.coordinate));
   return {
-    tree: !node ? "not-found" : node.isRoot || !node.root ? "whole" : "nested",
-    ...(count === undefined ? {} : { startable: count }),
+    tree,
+    ...(nodes
+      ? {
+        startable: nodes.length,
+        startableWithRepository: nodes.filter((node) => hasCode(rocket, around(node))).length,
+      }
+      : {}),
     hasRepository,
     ...doubt(rocket),
     ...(state.authorities.get(top)?.competing.includes(rocket.coordinate) ? { competes: true } : {}),

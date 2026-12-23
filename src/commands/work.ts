@@ -140,6 +140,7 @@ function renderNext(list: NextList): void {
         list.rfm.list,
     );
   }
+  if (list.next) line(`next: ${list.next}`);
 }
 
 /** `nostrocket next`. */
@@ -150,8 +151,8 @@ export const nextCommand = readCommand(
   .option("--rocket <rocket:string>", ROCKET_HELP)
   .option("--root <problem:string>", ROOT_HELP)
   .option("--all-trees", ALL_HELP, { conflicts: ["rocket", "root"] })
-  .option("--here", "Only the project of the repository you are in; see `discover`.", {
-    conflicts: ["rocket", "root", "all-trees"],
+  .option("--here", "Only the project of the repository you are in, or with --root a part of it; see `discover`.", {
+    conflicts: ["rocket", "all-trees"],
   })
   .option("--search <words:string>", "Only problems whose title, summary or description has every word.")
   .option("--has-repo", "Only problems for which `context` lists a repository.")
@@ -168,7 +169,7 @@ export const nextCommand = readCommand(
   .example("The best one to start", "nostrocket next --rocket Routstr --limit 1 --json")
   .action((options) =>
     withDaemon(options, async (rpc) => {
-      const scope = options.here ? { here: await checkoutHere(options) } : scopeParams(options);
+      const scope = options.here ? { here: await checkoutHere(options), root: options.root } : scopeParams(options);
       const { limit, search, hasRepo, updatedSince, explain, withContext } = options;
       const filters = {
         search,
@@ -184,6 +185,11 @@ function renderContext(context: ProblemContext): void {
   const { problem, rocket, selected, you, ancestors: above } = context;
   renderDetail(problem);
   console.log("");
+  if (context.here) {
+    renderMatch(context.here);
+    console.log("");
+  }
+  for (const { note } of context.notes ?? []) line(`note: ${note}`);
   fields([
     ["can start", context.startable ? "yes" : "no"],
     ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
@@ -247,10 +253,15 @@ export const contextCommand = readCommand(
     "The rocket you work for (default: the project file's): adds its code. Named here, it is also picked when several " +
       "claim the tree.",
   )
+  .option("--here", "Work for the project of the repository you are in, as `next --here` finds it.", {
+    conflicts: ["rocket"],
+  })
   .example("Before starting work", "nostrocket context 3f2a91c0 --json")
+  .example("After `next --here`", "nostrocket context 3f2a91c0 --here --json")
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {
-      const params = { ...readParams(options), ref, full: options.full, ...selectedParams(options) };
+      const selected = options.here ? { here: await checkoutHere(options) } : selectedParams(options);
+      const params = { ...readParams(options), ref, full: options.full, ...selected };
       output(options, await rpc.call("problem.context", params), renderContext);
     })
   );

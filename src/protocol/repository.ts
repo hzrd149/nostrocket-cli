@@ -1,7 +1,7 @@
 /** Kind 30617 repository announcements (NIP-34): where the code that rockets and problems name can be found. */
-import { firstTag, isWellFormed, type NostrEvent, REPOSITORY_KIND } from "./types.ts";
+import { firstTag, isHex64, isWellFormed, type NostrEvent, REPOSITORY_KIND } from "./types.ts";
 
-/** Most addresses read from one announcement. */
+/** Most addresses, and most maintainers, read from one announcement. */
 const MAX_ADDRESSES = 50;
 
 export interface RepositoryAnnouncement {
@@ -13,6 +13,8 @@ export interface RepositoryAnnouncement {
   clone: string[];
   /** Pages to browse it, as published. */
   web: string[];
+  /** Keys it names as maintainers. Only its author says so. */
+  maintainers: string[];
 }
 
 /** Read an announcement; undefined when it is none. */
@@ -29,5 +31,6 @@ export function parseRepository(event: NostrEvent): RepositoryAnnouncement | und
     createdAt: event.created_at,
     clone: values("clone"),
     web: values("web"),
+    maintainers: values("maintainers").filter(isHex64),
   };
 }

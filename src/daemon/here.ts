@@ -6,10 +6,18 @@ import { coordinateOwner, descendants, type ProblemNode, REPOSITORY_COORDINATE, 
 import { repositoryLocation } from "../repository.ts";
 import { word } from "../rpc/effects.ts";
 import { CliError } from "../rpc/errors.ts";
-import type { Checkout, Discovery, ProjectMatch, ReadOptions, RepositoryMatch } from "../rpc/types.ts";
-import { npub, page, problemRef } from "./dto.ts";
+import type {
+  Checkout,
+  CreatorLink,
+  Discovery,
+  ProjectMatch,
+  ReadOptions,
+  RepositoryMatch,
+  WorkFilters,
+} from "../rpc/types.ts";
+import { isoTime, npub, page, problemId, problemRef } from "./dto.ts";
 import type { Feed } from "./feed.ts";
-import { Reader, type ScopeOptions } from "./resolve.ts";
+import { Reader, type Scope, type ScopeOptions } from "./resolve.ts";
 import type { HandlerContext } from "./server.ts";
 import type { Snapshot } from "./view.ts";
 
@@ -66,22 +74,38 @@ const MATCHED: Record<RepositoryMatch["matched"], string> = {
   web: "is a web address of",
 };
 
-const contextCommand = (id: string) => `nostrocket context ${id} --json`;
+/** The weakest first. */
+const LINKS: readonly CreatorLink[] = ["unproven", "maintainer", "announcer"];
+
+/** What ties a rocket's creator to whoever announced a repository; see {@link CreatorLink} for what that proves. */
+function creatorLink({ repositories }: Snapshot, rocket: Rocket | undefined, coordinate: string): CreatorLink {
+  if (!rocket) return "unproven";
+  if (coordinateOwner(coordinate) === rocket.author) return "announcer";
+  return repositories.get(coordinate)?.maintainers.includes(rocket.author) ? "maintainer" : "unproven";
+}
+
+const LINKED: Record<CreatorLink, string> = {
+  announcer: "; the rocket's creator announced it.",
+  maintainer: "; another key than the rocket's creator announced it, and names the creator as a maintainer.",
+  unproven: "; another key than the rocket's creator announced it, and nothing proven ties the two.",
+};
 
 /** Who stands behind a match, in words. Names and titles are left out: they are a stranger's, and beside it. */
 function explain(
   { rocket, root, governs, governedBy, repositories = [], problems }: Omit<ProjectMatch, "reason">,
-  { start, competing, part, lone }: { start?: string; competing?: boolean; part?: boolean; lone?: string },
+  { start, competing, part, lone, link }: {
+    start?: string;
+    competing?: boolean;
+    part?: boolean;
+    lone?: string;
+    link: (coordinate: string) => CreatorLink;
+  },
 ): string {
   const by = problems?.items.length === 1 ? `the problem ${problems.items[0].id.slice(0, 8)}` : "problems in the tree";
-  const found = repositories.map(({ remote, matched, announcedBy }) =>
+  const found = repositories.map(({ coordinate, remote, matched }) =>
     `The remote ${remote} ${MATCHED[matched]} a repository that ${problems ? by : "the rocket"} ` +
     `name${problems && problems.items.length > 1 ? "" : "s"}` +
-    (!rocket || problems
-      ? "."
-      : announcedBy === rocket.creator
-      ? "; the same key announced both."
-      : "; another key than the rocket's creator announced it.")
+    (rocket ? LINKED[link(coordinate)] : ".")
   );
   const authority = !rocket
     ? "No rocket speaks for it."
@@ -98,7 +122,7 @@ function explain(
     : competing
     ? "Several rockets claim the problem tree equally, so none governs it."
     : "The rocket has no authority over the problem tree.";
-  const go = lone ? [`The problem has none below it: \`${contextCommand(lone)}\` shows it.`] : [];
+  const go = lone ? ["The problem has none below it, so there is nothing for `next` to list."] : [];
   return [...start ? [start] : [], ...found, authority, ...go].join(" ");
 }
 
@@ -114,12 +138,15 @@ function project(
   const node = top === undefined ? undefined : snapshot.state.problems.get(top);
   const authority = node?.authority;
   const governs = rocket !== undefined && authority?.rocket === rocket.coordinate;
+  const link = (coordinate: string) => creatorLink(snapshot, rocket, coordinate);
+  const links = matched.repositories?.map(({ coordinate }) => link(coordinate));
   const match = {
     ...(rocket ? { rocket: { coordinate: rocket.coordinate, name: rocket.name, creator: npub(rocket.author) } } : {}),
     ...(top === undefined ? {} : { root: problemRef(snapshot, top) }),
     governs,
     ...(rocket && !governs && authority?.rocket ? { governedBy: authority.rocket } : {}),
     ...matched,
+    ...(links ? { creatorLink: LINKS.find((it) => links.includes(it)) ?? "unproven" } : {}),
   };
   const competing = rocket && authority?.competing.includes(rocket.coordinate);
   // Anybody can say that their rocket is a part of another.
@@ -128,7 +155,7 @@ function project(
   const lone = node && !node.children.length ? node.problemId : undefined;
   return {
     ...(lone ? { lone } : {}),
-    match: { ...match, reason: explain(match, { start, competing, part, lone }) },
+    match: { ...match, reason: explain(match, { start, competing, part, lone, link }) },
     scope: { rocket: rocket?.coordinate, root: root === rocket?.problem?.coordinate ? undefined : root, setBy },
   };
 }
@@ -244,11 +271,13 @@ function fromRemotes(snapshot: Snapshot, { git, remotes }: Checkout): Omit<Found
   };
 }
 
-/** Find the projects of a checkout. A project file that names one decides alone, as it does for other commands. */
+/**
+ * Find the projects of a checkout. A project file that names one decides alone, as it does for other commands. The
+ * caller has read the feed before.
+ */
 async function find(feed: Feed, options: ReadOptions, here: Checkout, ctx: Context): Promise<Found> {
-  await feed.read(options, ctx);
   const look = async (): Promise<Found> => {
-    // Offline, so that looking up what the project file names asks nobody. The read above said how fresh the cache is.
+    // Offline, so that looking up what the project file names asks nobody. The caller's read said how fresh the cache is.
     const reader = await Reader.open(feed, { offline: true }, { ...ctx, warn: () => {}, report: undefined });
     const { project } = here;
     return {
@@ -273,28 +302,62 @@ async function find(feed: Feed, options: ReadOptions, here: Checkout, ctx: Conte
   return { ...again, reason: `${again.reason} Relays that did not answer may know more: ${missing.join(", ")}.` };
 }
 
-/** The command that goes on with a match. */
-const nextCommand = ({ match: { rocket, root }, scope, lone }: Candidate): string =>
-  lone
-    ? contextCommand(lone)
-    : rocket && !root
-    ? `nostrocket rocket show ${word(rocket.coordinate)} --json`
-    : `nostrocket next${scope.rocket ? ` --rocket ${word(scope.rocket)}` : ""}${
-      scope.root ? ` --root ${root!.id}` : ""
-    } --json`;
+/** What was asked of `next`, which a command to run instead of it has to keep. `root` is a coordinate here. */
+type Asked = ReadOptions & WorkFilters & { root?: string; explain?: boolean; withContext?: boolean; limit?: number };
 
-const LIST = "nostrocket rocket list --json";
+/** The options that ask the same of `next` again. */
+function sameOptions({ search, hasRepo, updatedSince, explain, withContext, limit, offline }: Asked): string {
+  // Between words blanks make no difference, and one in front keeps the first word from reading as an option.
+  const words = search?.trim().replace(/\s+/g, " ").replace(/^-/, " -");
+  // A small number would not be read as a unix time.
+  const since = (at: number) => /^\d{9,11}$/.test(`${at}`) ? at : isoTime(at);
+  return [
+    ...(words ? [`--search ${word(words)}`] : []),
+    ...(hasRepo ? ["--has-repo"] : []),
+    ...(updatedSince === undefined ? [] : [`--updated-since ${since(updatedSince)}`]),
+    ...(explain ? ["--explain"] : []),
+    ...(withContext ? ["--with-context"] : []),
+    ...(limit === undefined ? [] : [`--limit ${limit}`]),
+    ...(offline ? ["--offline"] : []),
+  ].map((option) => ` ${option}`).join("");
+}
+
+/** The problem at the top of what a match is about, by coordinate. */
+const topOf = ({ state }: Snapshot, { scope }: Candidate) =>
+  scope.root ?? (scope.rocket && state.rockets.get(scope.rocket)?.problem?.coordinate);
+
+const isWithin = ({ state }: Snapshot, top: string, coordinate: string) =>
+  top === coordinate || descendants(state, top).some((node) => node.coordinate === coordinate);
+
+/** The command that goes on with a match. It leaves out a root that is not in this project. */
+function nextCommand(snapshot: Snapshot, candidate: Candidate, asked: Asked = {}): string {
+  const { match: { rocket, root }, scope, lone } = candidate;
+  if (lone) {
+    // The top is not the rocket's when the scope names one.
+    const selected = scope.rocket && !scope.root ? ` --rocket ${word(scope.rocket)}` : "";
+    return `nostrocket context ${lone}${selected}${asked.offline ? " --offline" : ""} --json`;
+  }
+  if (rocket && !root) return `nostrocket rocket show ${word(rocket.coordinate)} --json`;
+  const top = topOf(snapshot, candidate);
+  const below = asked.root && top && isWithin(snapshot, top, asked.root)
+    ? problemId(asked.root)
+    : scope.root && root!.id;
+  return `nostrocket next${scope.rocket ? ` --rocket ${word(scope.rocket)}` : ""}${below ? ` --root ${below}` : ""}${
+    sameOptions(asked)
+  } --json`;
+}
+
+const LIST = "nostrocket rocket list --active --stats --json";
 const several = (count: number) => `${count} projects match this checkout`;
-
-const shown = (candidate: Candidate) => ({ ...candidate.match, next: nextCommand(candidate) });
 
 /** `rocket.discover`. */
 export async function discover(feed: Feed, options: ReadOptions, here: Checkout, ctx: Context): Promise<Discovery> {
-  const { candidates, reason } = await find(feed, options, here, ctx);
+  await feed.read(options, ctx);
+  const { reader: { snapshot }, candidates, reason } = await find(feed, options, here, ctx);
   const { items, ...counts } = page(candidates, MAX_CANDIDATES);
   return {
     ...counts,
-    candidates: items.map(shown),
+    candidates: items.map((candidate) => ({ ...candidate.match, next: nextCommand(snapshot, candidate) })),
     reason: !items.length
       ? reason
       : items.length === 1
@@ -304,14 +367,10 @@ export async function discover(feed: Feed, options: ReadOptions, here: Checkout,
   };
 }
 
-/** The one project a checkout belongs to, or an error that says why there is no such thing. */
-export async function onlyProject(
-  feed: Feed,
-  options: ReadOptions,
-  here: Checkout,
-  ctx: Context,
-): Promise<Candidate & { reader: Reader }> {
-  const { reader, candidates, reason } = await find(feed, options, here, ctx);
+/** The one project a checkout belongs to, or an error that says why there is no such thing. Read the feed before. */
+async function onlyProject(feed: Feed, asked: Asked, here: Checkout, ctx: Context): Promise<Candidate & Found> {
+  const found = await find(feed, asked, here, ctx);
+  const { reader, candidates, reason } = found;
   const [first, second] = candidates;
   if (!first) {
     throw new CliError(
@@ -320,11 +379,78 @@ export async function onlyProject(
       `Run \`${LIST}\`, then name a rocket with --rocket, or in a .nostrocket.json.`,
     );
   }
-  if (!second) return { ...first, reader };
+  if (!second) return { ...found, ...first };
   throw new CliError(
     "AMBIGUOUS",
     several(candidates.length),
     "See who vouches for each, then run the `next` command of the right one, or name its rocket in .nostrocket.json.",
-    candidates.slice(0, MAX_CANDIDATES).map(shown),
+    candidates.slice(0, MAX_CANDIDATES).map((candidate) => ({
+      ...candidate.match,
+      next: nextCommand(reader.snapshot, candidate, asked),
+    })),
   );
+}
+
+/** The command that goes on with a problem and keeps the project that the checkout matched. */
+export const contextHere = (id: string) => `nostrocket context ${id} --here --json`;
+
+/**
+ * What `next` lists for a checkout: its one project, or with `root` that part of it. `reader` has read the feed, and
+ * looks up the root, which somebody typed. What the checkout itself says is looked up without asking a relay.
+ */
+export async function scopeHere(
+  feed: Feed,
+  reader: Reader,
+  options: Asked,
+  here: Checkout,
+  ctx: Context,
+): Promise<{ scope: Scope; match: ProjectMatch; setBy?: string; lone?: string }> {
+  // First, so that the commands to choose from several projects can have it too.
+  const root = options.root === undefined ? undefined : (await reader.problem(options.root)).coordinate;
+  const { reader: held, match, scope: project, lone } = await onlyProject(feed, { ...options, root }, here, ctx);
+  const scope = await held.scope(project);
+  reader.snapshot = held.snapshot;
+  const found = { match, setBy: project.setBy, lone };
+  if (root === undefined) return { ...found, scope };
+  if (!isWithin(reader.snapshot, scope.top!, root)) {
+    const id = problemId(root);
+    throw new CliError(
+      "BAD_REQUEST",
+      `The problem ${id} is not in the project that this checkout matches, as far as is known: it is not below ` +
+        problemId(scope.top!),
+      `\`nostrocket next --root ${id}\` lists what is below it, whatever the project. Without --root, --here lists ` +
+        "the whole project.",
+    );
+  }
+  return { ...found, scope: { ...scope, top: root } };
+}
+
+/**
+ * The project of a checkout for `context`, which knows its problem already: that none or several match is only said.
+ * `reader` has read the feed.
+ */
+export async function projectHere(
+  feed: Feed,
+  reader: Reader,
+  options: ReadOptions,
+  here: Checkout,
+  ctx: Context,
+): Promise<{ match?: ProjectMatch; scope?: ScopeOptions; unselected?: string }> {
+  try {
+    const { reader: held, candidates, reason } = await find(feed, options, here, ctx);
+    reader.snapshot = held.snapshot;
+    const [first, second] = candidates;
+    if (!first) return { unselected: reason };
+    if (second) {
+      return {
+        unselected: `${several(candidates.length)}, so none is selected. \`nostrocket discover --here --json\` ` +
+          "lists them; name the right one with --rocket.",
+      };
+    }
+    const { match, scope } = first;
+    return scope.rocket ? { match, scope } : { match, unselected: "No rocket speaks for what this checkout matches." };
+  } catch (error) {
+    if (!(error instanceof CliError) || error.code !== "RELAYS_UNAVAILABLE") throw error;
+    return { unselected: `${error.message}.` };
+  }
 }

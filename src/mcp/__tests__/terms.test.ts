@@ -31,12 +31,28 @@ Deno.test("every command the daemon suggests for a tool's own writes is a valid 
     `nostrocket next --rocket '31108:${ID}:My X' --root ${ID} --json`,
     `nostrocket rocket show 31108:${ID}:X --json`,
     "nostrocket rocket list --json",
+    "nostrocket rocket list --active --stats --json",
+    "nostrocket discover --here --json",
+    `nostrocket context ${ID} --here --json`,
+    `nostrocket context ${ID} --rocket 31108:${ID}:X --offline --json`,
   ].map((line) => ["", line]);
   for (const [method, line] of [...used, ...others]) {
     const call = toolCall(line);
     const tool = tools(true).find(({ name }) => name === call?.tool);
     expect([method, line, tool?.input.safeParse(call!.arguments).error]).toEqual([method, line, undefined]);
   }
+  expect(toolCall("nostrocket context ID --here --json")).toEqual({
+    tool: "get_problem",
+    arguments: { problem: "ID", here: true },
+  });
+  expect(toolCall("nostrocket rocket list --active --stats --json"))
+    .toEqual({ tool: "rockets", arguments: { active: true } });
+  const wide = "nostrocket next --rocket X --search ' -a | b' --has-repo --updated-since 1797988649 --explain " +
+    "--with-context --limit 0 --offline --json";
+  expect(toolCall(wide)).toEqual({
+    tool: "next_problems",
+    arguments: { rocket: "X", search: " -a | b", has_repo: true, updated_since: "1797988649", context: true, limit: 0 },
+  });
   expect(toolCall("nostrocket problem search 'it'\\''s here' --all-trees --refresh"))
     .toEqual({ tool: "list_problems", arguments: { query: "it's here", everywhere: true, refresh: true } });
   expect(toolCall(`nostrocket watch --problem ${ID} --type status --cursor x --since 1797988649 --once --json`))

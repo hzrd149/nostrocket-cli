@@ -4,7 +4,15 @@ import { MERIT_STATES } from "../../rpc/types.ts";
 import { meritRow, npub, oneLine, page, problemRef, references, rocketRow, tallyOf, totalVotepower } from "../dto.ts";
 import type { ReadHandlers } from "../main.ts";
 import { discover } from "../here.ts";
-import { indexRockets, isVouched, problemRockets, rocketStats, startableCounter } from "../ownership.ts";
+import {
+  indexRockets,
+  isVouched,
+  problemRockets,
+  rocketStats,
+  rocketTree,
+  startableFinder,
+  surroundings,
+} from "../ownership.ts";
 import { Reader, requireIdentity } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
 import { checkLimit } from "./problem.ts";
@@ -21,17 +29,18 @@ export function rocketHandlers(session: SessionAccess): ReadHandlers {
     "rocket.list": async (params, ctx) => {
       const limit = checkLimit(params.limit, LIMIT);
       const { snapshot, now } = await Reader.open(session.feed, params, ctx);
-      const startable = startableCounter(snapshot, now);
-      const active = (rocket: Rocket) => rocket.problem !== undefined && !!startable(rocket.problem.coordinate);
+      const startable = startableFinder(snapshot, now);
+      const active = (rocket: Rocket) => rocket.problem !== undefined && !!startable(rocket.problem.coordinate)?.length;
       const alive = [...snapshot.state.rockets.values()].filter((it) => !snapshot.deletedRockets.has(it.coordinate))
         .filter((it) => !params.active || active(it))
         .sort((a, b) => b.createdAt - a.createdAt || (a.coordinate < b.coordinate ? -1 : 1));
       const { items, ...counts } = page(alive, limit);
       if (!params.stats) return { ...counts, rockets: items.map(rocketRow) };
       const index = indexRockets(snapshot);
+      const around = surroundings(snapshot);
       return {
         ...counts,
-        rockets: items.map((it) => ({ ...rocketRow(it), ...rocketStats(snapshot, it, index, startable) })),
+        rockets: items.map((it) => ({ ...rocketRow(it), ...rocketStats(snapshot, it, index, startable, around) })),
       };
     },
 
@@ -51,6 +60,7 @@ export function rocketHandlers(session: SessionAccess): ReadHandlers {
         ...(params.full && rocket.mission ? { mission: rocket.mission } : {}),
         revision: rocket.id,
         ...(snapshot.deletedRockets.has(rocket.coordinate) ? { deleted: true as const } : {}),
+        tree: rocketTree(state, rocket),
         ...(rocket.bitcoin ? { createdBlock: rocket.bitcoin.height } : {}),
         ...(root
           ? { problemTitle: problemRef(snapshot, root).title || `(problem not found; kind ${PROBLEM_KIND})` }

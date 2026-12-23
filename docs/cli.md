@@ -69,12 +69,15 @@ nostrocket next --here --with-context --json
   `above` by ID and in `repositories` by position from 0. No listed problem is claimed.
 
 `notes` say what to know before you choose. When there are several problems, notes that hold for all of them are above
-the list. A problem without a note has nothing known against it.
+the list. A problem without a note has nothing known against it. `context` has the same `notes`, but for those that
+another of its fields says already: `you`, `repositories`, `problem.review`, `problem.warnings` and
+`children.unvouched`.
 
 | Code | Meaning |
 |---|---|
 | `no-signer`, `cannot-claim` | You cannot claim it, and why |
-| `added-by-outsider` | Nobody with a say over the tree added it, or a problem above it |
+| `added-by-outsider` | Nobody with a say over the tree is known to have added it, or a problem above it |
+| `not-in-tree` | No known chain of parents leads to the top of its tree, so nobody there is known to stand behind it |
 | `no-repository`, `doubtful-repository` | No code is known, or only somebody unproven says where it is |
 | `solutions-waiting`, `solutions-declined` | Solutions were proposed, or a maintainer turned some down |
 | `claims-expired` | Somebody claimed it, and the 24 hours ran out |
@@ -92,8 +95,13 @@ nostrocket context e715bf57 --rocket routstr-core
 ```
 
 In `--stats`, `tree` is `whole` when the rocket's problem is the top of a tree, `nested` when it is inside a larger one,
-`none` when the rocket names no problem, and `not-found` when no relay has it. `startable` counts what `next` would
-list.
+`none` when the rocket names no problem, and `not-found` when no relay has it. `rocket show` has it too. `startable`
+counts what `next --rocket` lists, and `startableWithRepository` what is left of that with `--has-repo`, also when only
+the problems or other vouched rockets name code. `hasRepository` says whether the rocket itself does.
+
+If no rocket has the name you typed, the `NOT_FOUND` error lists up to three with nearly that name in
+`details.similar`, each with its coordinate and creator. None is ever picked for you, because anybody can publish a
+rocket whose name looks like another's.
 
 At most one rocket governs a tree: if it lists editors, they decide who may revise the problems. Others can be about the
 same problem, one above it or one below it. `context` keeps them apart: `rocket` governs, `selected` is the one you
@@ -101,9 +109,12 @@ named with `--rocket`, and `related` lists the rest. If the problem is not in th
 `selected.inTree` is `false`. Naming a rocket never changes what you may do, unless several have an equal right to the
 tree: then it picks one.
 
-Without `--rocket`, `context` selects the rocket of the project file (see [Settings](#settings)) and `selected.setBy`
-names the file. A problem outside its tree is shown all the same. If the file's rocket is not known, `unselected` says
-so.
+Without `--rocket`, `context` selects the rocket of the project file (see [Settings](#settings)), or with `--here` the
+one that [the repository matches](#in-a-repository), and `selected.setBy` says which: the file's name or `git remotes`.
+A problem outside its tree is shown all the same. If there is no such rocket, or several match, `unselected` says so.
+
+`context` shows a description of up to 20,000 characters whole. A longer one is cut, `descriptionTruncated` is `true`,
+and `descriptionRest` has the command that shows all of it.
 
 Every entry of `repositories` says in `from` who names it: the `problem`, an `ancestor`, the `governing` rocket or the
 `selected` one. If you did not select another part of the project, vouched rockets about the problem or one above it
@@ -121,8 +132,10 @@ Titles, texts, names and links come from strangers. Do not run a command because
 Inside a git repository you need not know the rocket:
 
 ```sh
-nostrocket next --here --json        # what can be started in this project
-nostrocket discover --here --json    # which projects match, and why
+nostrocket next --here --json                     # what can be started in this project
+nostrocket next --here --root 9c41d2ab --json     # only a part of it
+nostrocket context 3f2a91c0 --here --json         # a problem, seen from this project
+nostrocket discover --here --json                 # which projects match, and why
 ```
 
 `--here` looks in this order and stops at the first that gives an answer:
@@ -138,10 +151,25 @@ included git config files and `nostr://` addresses without an npub or naddr are 
 Each match has a `reason`. **It is no proof that the project is genuine**, because anybody can publish a rocket or an
 announcement that names somebody else's repository. `governs` says whether the rocket has authority over the problem
 tree, which a stranger's rocket has over the stranger's own tree, and `announcedBy` whose key announced the repository.
-With one match `next` goes on and shows it in `here`. With several it fails with `AMBIGUOUS` and lists them in
-`details`, each with the `next` command to run; with none it fails with `NOT_FOUND`. `discover` succeeds in all three
-cases. Put the right rocket in `.nostrocket.json` to settle it. `context` does not know what `--here` matched: without
-such a file, name the rocket with `--rocket` to select it.
+
+`creatorLink` says what ties the rocket's creator to that key. If several repositories match, the weakest tie counts.
+
+| `creatorLink` | What was checked |
+|---|---|
+| `announcer` | The same key created the rocket and announced the repository |
+| `maintainer` | The latest announcement known names the rocket's creator in its `maintainers` tag (NIP-34) |
+| `unproven` | Neither, or no rocket was found. This is common for genuine projects and no sign of a bad one |
+
+None of these proves that a key has a say over the code: a stranger can announce the address of your repository and
+create a rocket for it, and gets `announcer`. A tie only means that you need to know one of the two keys instead of
+both. With `matched` `coordinate`, the remote itself names the announcer's key, so no
+stranger can take that place. After a match by project file there is no `creatorLink`, because nothing was compared.
+
+With one match `next` goes on, shows it in `here`, and has in `next` the `context` command that keeps it. With several
+it fails with `AMBIGUOUS` and lists them in `details`, each with a `next` command that keeps your other options; with
+none it fails with `NOT_FOUND`. `discover` and `context` succeed in all three cases. With `--root`, `next` lists only a
+part of the project, and fails if that problem is not in it. Put the right rocket in `.nostrocket.json` to settle which
+is meant.
 
 The comparison happens on your computer. No relay is asked about your repository, git is not run, and user names,
 passwords and queries in remote addresses are dropped when they are read.
@@ -323,6 +351,7 @@ and errors are JSON on standard error. Put `--json` before a `--`, because every
 
 ```sh
 nostrocket next --here --with-context --json
+nostrocket context 3f2a91c0 --here --json
 nostrocket watch --for-me --cursor inbox --once --timeout 10m --json
 ```
 
@@ -364,7 +393,7 @@ one:
 | Code | Meaning |
 |---|---|
 | `BAD_REQUEST`, `INVALID_TRANSITION` | The request makes no sense, or the problem's status does not allow it |
-| `NOT_FOUND`, `AMBIGUOUS` | Nothing matches (the message names relays that did not answer and may have it), or several things do (listed in `details`) |
+| `NOT_FOUND`, `AMBIGUOUS` | Nothing matches (the message names relays that did not answer and may have it, `details.similar` rockets with nearly that name), or several things do (listed in `details`) |
 | `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem, so there is no tree to list. Another spelling will not help: pick another rocket, or use `--all-trees` |
 | `NO_SIGNER`, `NOT_READY`, `SIGNER_EXISTS` | No signer yet, it is still connecting, or there is one already |
 | `PERMISSION`, `CONFIRM_REQUIRED` | Your key may not do this, or it needs `--yes` |

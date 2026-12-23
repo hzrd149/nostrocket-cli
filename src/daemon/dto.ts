@@ -52,8 +52,11 @@ import type { Snapshot } from "./view.ts";
 
 const TITLE = 200;
 const SUMMARY = 160;
-/** Longest description shown without `--full`. */
-const BODY = 4_000;
+/**
+ * Longest description shown without `--full`. Acceptance criteria tend to come last, so this only stops abuse: the
+ * longest of the 120 in use when it was chosen had 14,600 characters.
+ */
+const BODY = 20_000;
 /** Longest comment or solution shown without `--full`. There may be many of them. */
 const ENTRY = 1_000;
 /** Longest text shown of a tied revision, from shortly before where it differs. */
@@ -235,7 +238,9 @@ export function problemDetail(
     ...own,
     ...(node.head ? { revision: node.head.id, revisedBy: npub(node.head.author) } : {}),
     ...(text.content ? { description: text.content } : {}),
-    ...(text.truncated ? { descriptionTruncated: true } : {}),
+    ...(text.truncated
+      ? { descriptionTruncated: true, descriptionRest: `nostrocket problem show ${id} --full --json` }
+      : {}),
     owner: npub(node.owner),
     ...some("maintainers", node.maintainers.map(npub)),
     ...(authority.kind === "editors" && !node.isRoot ? { editors: [...authority.editors].map(npub) } : {}),

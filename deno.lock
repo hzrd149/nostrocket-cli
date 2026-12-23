@@ -801,6 +801,7 @@
       "jsr:@std/expect@^1.0.20",
       "jsr:@std/fmt@^1.0.10",
       "jsr:@std/path@^1.1.6",
+      "jsr:@std/text@^1.0.19",
       "npm:@modelcontextprotocol/sdk@^1.30.0",
       "npm:@noble/hashes@^2.4.0",
       "npm:@scure/base@^2.5.1",

@@ -13,11 +13,32 @@ interface Command {
   /** Its operands, the subcommand's name not included. */
   operands: string[];
   options: Record<string, string>;
+  /** Its options without a value. */
+  given: ReadonlySet<string>;
   /** What the options every read has mean to a tool. */
   common: Record<string, unknown>;
 }
 
-const SWITCHES = ["refresh", "json", "all-trees", "mine", "review", "once", "self", "full"];
+const SWITCHES = [
+  "refresh",
+  "json",
+  "all-trees",
+  "mine",
+  "review",
+  "once",
+  "self",
+  "full",
+  "here",
+  "active",
+  "stats",
+  "has-repo",
+  "explain",
+  "with-context",
+  "offline",
+];
+
+/** An argument that is there only when it is true. */
+const yes = (value: boolean) => value || undefined;
 
 const one = (tool: string, more: Record<string, unknown> = {}) => ({ operands: [problem], common }: Command) => ({
   tool,
@@ -40,12 +61,26 @@ const rocket = (view?: string) => ({ operands: [rocket], common }: Command) => (
 const TOOLS: Record<string, (command: Command) => ToolCall> = {
   "status": () => ({ tool: "status", arguments: {} }),
   "signer status": () => ({ tool: "status", arguments: {} }),
-  "next": ({ options: { rocket, root }, common }) => ({
+  "next": ({ options: { rocket, root, search, limit, "updated-since": since }, given, common }) => ({
     tool: "next_problems",
-    arguments: { rocket, root, ...common },
+    arguments: {
+      rocket,
+      root,
+      search,
+      has_repo: yes(given.has("has-repo")),
+      updated_since: since,
+      context: yes(given.has("explain") || given.has("with-context")),
+      limit: limit === undefined ? undefined : Number(limit),
+      ...common,
+    },
   }),
+  // It lists the projects when there are several, and goes on when there is one.
+  "discover": () => ({ tool: "next_problems", arguments: { here: true } }),
   "claims": ({ common }) => ({ tool: "next_problems", arguments: { everywhere: true, ...common } }),
-  "context": one("get_problem"),
+  "context": ({ operands: [problem], options: { rocket }, given, common }) => ({
+    tool: "get_problem",
+    arguments: { problem, rocket, here: yes(given.has("here")), ...common },
+  }),
   "problem show": one("get_problem"),
   "problem history": one("problem_log", { what: "revisions" }),
   "problem comments": one("problem_log", { what: "comments" }),
@@ -77,9 +112,9 @@ const TOOLS: Record<string, (command: Command) => ToolCall> = {
   "problem accept": review("accept_solution"),
   "merit list": ({ options: { rocket }, common }) => ({ tool: "merit_requests", arguments: { rocket, ...common } }),
   "merit show": ({ operands: [request], common }) => ({ tool: "merit_requests", arguments: { request, ...common } }),
-  "rocket list": ({ options: { limit }, common }) => ({
+  "rocket list": ({ options: { limit }, given, common }) => ({
     tool: "rockets",
-    arguments: { limit: limit === undefined ? undefined : Number(limit), ...common },
+    arguments: { active: yes(given.has("active")), limit: limit === undefined ? undefined : Number(limit), ...common },
   }),
   "rocket show": rocket(),
   "rocket history": rocket("history"),
@@ -122,7 +157,7 @@ export function toolCall(line: string): ToolCall | undefined {
     ...(given.has("full") ? { full: true } : {}),
     ...(given.has("refresh") ? { refresh: true } : {}),
   };
-  const { tool, arguments: all } = TOOLS[name]({ operands, options, common });
+  const { tool, arguments: all } = TOOLS[name]({ operands, options, given, common });
   return { tool, arguments: Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined)) };
 }
 
@@ -158,9 +193,9 @@ export function inToolTerms(text: string): string {
 }
 
 /** Fields that hold one command. */
-const COMMANDS = ["next", "check", "settle", "list"];
+const COMMANDS = ["next", "check", "settle", "list", "descriptionRest"];
 /** Fields that hold a sentence of the daemon's. */
-const PROSE = ["note", "reason"];
+const PROSE = ["note", "reason", "unselected"];
 
 /** A result or an error's details, with every command in it as a tool call. */
 export function translate(value: unknown): unknown {

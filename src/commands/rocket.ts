@@ -32,7 +32,10 @@ function renderShow(rocket: RocketShow): void {
     ["mission", rocket.mission],
     ["part of", rocket.carrier],
     ["updated", time(rocket.updatedAt)],
-    ["problem", rocket.problem && `${rocket.problem} ${rocket.problemTitle ?? ""}`],
+    [
+      "problem",
+      rocket.problem ? `${rocket.problem} ${rocket.problemTitle ?? ""}` : "none, so it has no problem tree",
+    ],
     ["problems", rocket.problems && Object.entries(rocket.problems).map(([status, count]) => `${count} ${status}`)],
     ["within", rocket.within && `${rocket.within.id} ${rocket.within.title}`],
     [
@@ -54,11 +57,12 @@ function renderShow(rocket: RocketShow): void {
 
 function renderStats(list: RocketList): void {
   table(
-    ["name", "creator", "can start", "code", "tree", "part of", "shares its tree with"],
+    ["name", "creator", "can start", "with code", "names code", "tree", "part of", "shares its tree with"],
     list.rockets.map((it) => [
       `${it.name}${it.unvouched ? ` ${UNVOUCHED}` : ""}`,
       shortNpub(it.creator),
       it.startable ?? "?",
+      it.startableWithRepository ?? "?",
       it.hasRepository ? "yes" : "no",
       `${it.tree}${it.competes ? ", contested" : ""}`,
       rocketName(it.carrier),

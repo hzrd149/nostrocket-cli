@@ -1,4 +1,5 @@
 /** Turn what a person or agent typed into one problem, rocket, event or key. Never guesses: several matches fail. */
+import { levenshteinDistance } from "@std/text/levenshtein-distance";
 import { decodePointer } from "applesauce-core/helpers/pointers";
 import {
   COMMENT_KIND,
@@ -11,6 +12,7 @@ import {
   type Rocket,
   ROCKET_KIND,
 } from "../protocol/mod.ts";
+import { compareText } from "../protocol/types.ts";
 import { unixNow } from "../reactive.ts";
 import { CliError } from "../rpc/errors.ts";
 import { typed } from "../rpc/effects.ts";
@@ -24,6 +26,7 @@ import { chooseRocket, type Snapshot } from "./view.ts";
 /** Shortest ID prefix accepted. */
 const MIN_PREFIX = 4;
 const MAX_CANDIDATES = 20;
+const MAX_SIMILAR = 3;
 
 /** A reference taken apart. Several fields are set when the text could mean several things. */
 interface Reference {
@@ -171,6 +174,26 @@ function matchRocket(snapshot: Snapshot, ref: Reference): Rocket | undefined {
   return undefined;
 }
 
+/** Longest name that is compared with others. Strangers choose them, and comparing takes time by their length. */
+const MAX_NAME = 100;
+
+/**
+ * Rockets with nearly this name, the nearest first: up to one letter in three may differ, but no more than three. Only
+ * to show, never to pick one: a name that looks alike is what somebody would choose to be taken for another.
+ */
+function similarRockets(snapshot: Snapshot, { text, coordinate, id, pubkey, name }: Reference): unknown[] {
+  const typed = (name ?? text).toLowerCase();
+  if (coordinate || id || (pubkey && !name) || typed.length > MAX_NAME) return [];
+  const most = Math.min(3, Math.floor(typed.length / 3));
+  return [...snapshot.state.rockets.values()].flatMap((rocket) => {
+    if (Math.abs(rocket.name.length - typed.length) > most || snapshot.deletedRockets.has(rocket.coordinate)) return [];
+    if (pubkey && rocket.author !== pubkey) return [];
+    const distance = levenshteinDistance(typed, rocket.name.toLowerCase());
+    return distance <= most ? [{ rocket, distance }] : [];
+  }).sort((a, b) => a.distance - b.distance || compareText(a.rocket.coordinate, b.rocket.coordinate))
+    .slice(0, MAX_SIMILAR).map(({ rocket }) => rocketCandidate(snapshot)(rocket));
+}
+
 /** What part of the problems a command is about. */
 export interface Scope {
   /** The problem at the top: the graph root, or the problem a rover is about. */
@@ -251,9 +274,15 @@ export class Reader {
       if (owner) await this.feed.find({ kinds: [ROCKET_KIND], authors: [owner], "#d": [name.join(":")] }, ref.relays);
     });
     if (found) return found;
+    const similar = similarRockets(this.snapshot, ref);
     throw await this.#missing(
       `No rocket matches "${input}"`,
-      "Give a name, coordinate, naddr, or the creator's key with a name (npub1…/Name). `nostrocket rocket list --limit 0` shows all.",
+      (similar.length
+        ? "Rockets with a similar name are in the details. Anybody can take one, so check the creator, then use the " +
+          "coordinate. "
+        : "") +
+        "Give a name, coordinate, naddr, or the creator's key with a name (npub1…/Name). `nostrocket rocket list --limit 0` shows all.",
+      similar.length ? { similar } : undefined,
     );
   }
 
@@ -346,13 +375,14 @@ export class Reader {
   }
 
   /** The error for something that was not found: whoever is told that it does not exist may create it again. */
-  async #missing(message: string, hint?: string): Promise<CliError> {
+  async #missing(message: string, hint?: string, data?: { similar: unknown[] }): Promise<CliError> {
     if (this.options.offline) {
       const online = "Run it without --offline to ask the relays.";
       return new CliError(
         "NOT_FOUND",
         `${message} in the cache; no relay was asked`,
         hint ? `${online} ${hint}` : online,
+        data,
       );
     }
     const { any, missing } = this.#heard ?? await this.feed.heard(this.ctx);
@@ -364,10 +394,10 @@ export class Reader {
         `Do not take it for missing: \`nostrocket status\` shows the relays, and --refresh asks them again.${
           hint ? ` ${hint}` : ""
         }`,
-        { relays: missing },
+        { relays: missing, ...data },
       );
     }
-    if (any) return new CliError("NOT_FOUND", message, hint);
+    if (any) return new CliError("NOT_FOUND", message, hint, data);
     return new CliError(
       "RELAYS_UNAVAILABLE",
       `${message} in the cache, and no relay has answered in full: it may exist all the same`,

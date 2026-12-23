@@ -151,6 +151,11 @@ Deno.test("reads give what the CLI gives, and errors keep code, hint and details
   await same("list_problems", { query: "leaf" }, ["problem", "search", "leaf"]);
   await same("problem_tree", { root: "aaaa1" }, ["problem", "tree", "aaaa1"]);
   await same("get_problem", { problem: "bbbb2" }, ["context", "bbbb2"]);
+  // Going to a problem works from anywhere, and what is missing is said in the terms of tools.
+  const lost = (await call("get_problem", { problem: "bbbb2", here: true })).data;
+  expect([lost.problem.title, lost.unselected]).toEqual(["Leaf", expect.stringContaining("no git repository")]);
+  expect((await call("get_problem", { problem: "bbbb2", here: true, rocket: "Rocket" })).data.error.code)
+    .toBe("BAD_REQUEST");
   await same("problem_log", { problem: "bbbb2", what: "comments" }, ["problem", "comments", "bbbb2"]);
   expect((await call("problem_log", { problem: "bbbb2", what: "solutions" })).data).toMatchObject({
     freshness: { complete: true },

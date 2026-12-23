@@ -10,14 +10,17 @@ import {
   compareWork,
   expiredClaims,
   isVouchedChild,
+  openChildren,
   type ProblemNode,
   type ProblemState,
   solutions,
+  waitingSolutions,
 } from "../protocol/mod.ts";
 import { CliError } from "../rpc/errors.ts";
 import type {
   GoverningRocket,
   NextList,
+  ProblemContext,
   ProblemRef,
   SelectedRocket,
   SourcedRepository,
@@ -57,7 +60,7 @@ export function workFilter(
   { search, hasRepo, updatedSince }: WorkFilters,
 ): (node: ProblemNode, around: Around) => boolean {
   const find = search === undefined ? undefined : searcher(search);
-  if (updatedSince !== undefined && !Number.isFinite(updatedSince)) {
+  if (updatedSince !== undefined && Number.isNaN(new Date(updatedSince * 1000).getTime())) {
     throw new CliError("BAD_REQUEST", "updatedSince must be a unix time in seconds");
   }
   return (node, around) =>
@@ -118,28 +121,43 @@ function repositoryNotes({ repositories, related }: Surroundings): WorkNote[] {
 
 /**
  * Whether a chain of parents leads to the top of the tree in which every problem counts as a part of the one above it.
- * Anybody can add a problem to a tree, and more below their own.
+ * Anybody can add a problem to a tree, and more below their own. If there is none, either an outsider's link is in the
+ * way, or a chain ends at a problem that is not held or settled, which says nothing about who added it.
  */
-function endorsed(state: ProblemState, node: ProblemNode): boolean {
+function endorsement(state: ProblemState, node: ProblemNode): "added-by-outsider" | "not-in-tree" | undefined {
   const queue = new Set([node]);
+  let outside = false;
   for (const child of queue) {
-    if (child.isRoot) return true;
-    for (const coordinate of child.parents) {
-      const parent = state.problems.get(coordinate);
-      if (parent && parent.root === node.root && isVouchedChild(state, parent, child)) queue.add(parent);
+    if (child.isRoot) return undefined;
+    // Without a current revision only the tree still shows where a problem hangs.
+    const parents = child.head
+      ? child.parents.flatMap((coordinate) => state.problems.get(coordinate) ?? [])
+      : [...state.problems.values()].filter(({ children }) => children.includes(child.coordinate));
+    for (const parent of parents) {
+      if (parent.root !== node.root) continue;
+      if (isVouchedChild(state, parent, child)) queue.add(parent);
+      else outside = true;
     }
   }
-  return false;
+  return outside ? "added-by-outsider" : "not-in-tree";
 }
 
-/** What to know about a problem before choosing it, as far as the events tell. */
+const ENDORSEMENT = {
+  "added-by-outsider": "Nobody with a say over the tree is known to have added it, or a problem above it.",
+  "not-in-tree": "No known chain of parents leads to the top of its tree, so nobody there is known to stand behind it.",
+};
+
+/** What to know about a problem before working on it, as far as the events tell. Also right when nobody can start. */
 function workNotes(
   snapshot: Snapshot,
-  { node, solutions: waiting, unvouched }: ActionableProblem,
+  node: ProblemNode,
   around: Surroundings,
   { me, now }: { me?: string; now: number },
 ): WorkNote[] {
   const { actions } = snapshot;
+  const waiting = waitingSolutions(node, actions).length;
+  const { unvouched } = openChildren(snapshot.state, node);
+  const over = node.head?.status === "closed" || node.deletion !== undefined;
   const notes: WorkNote[] = [];
   const add = (code: WorkNote["code"], note: string) => notes.push({ code, note });
   if (!me) add("no-signer", "No signer is set up, so you can read but not claim or solve.");
@@ -147,9 +165,8 @@ function workNotes(
     const refusal = standing(snapshot, node, me, now).denied.find((entry) => entry.actions.includes("claim"));
     if (refusal) add("cannot-claim", refusal.reason);
   }
-  if (!endorsed(snapshot.state, node)) {
-    add("added-by-outsider", "Somebody without a say over the tree added it, or a problem above it.");
-  }
+  const doubt = endorsement(snapshot.state, node);
+  if (doubt) add(doubt, ENDORSEMENT[doubt]);
   notes.push(...repositoryNotes(around));
   const declined = solutions(node, actions).filter((solution) => solution.declined).length;
   if (waiting) {
@@ -160,7 +177,7 @@ function workNotes(
   }
   if (declined) add("solutions-declined", `A maintainer declined ${count(declined, "solution")}.`);
   const expired = expiredClaims(node, actions, now);
-  if (expired.length) {
+  if (expired.length && !over) {
     add(
       "claims-expired",
       `${count(expired.length, "claim")} ran out, the last made on ${day(expired.at(-1)!.createdAt)}.`,
@@ -172,15 +189,45 @@ function workNotes(
       `${count(unvouched.length, "open child was", "open children were")} added by outsiders; that does not split it.`,
     );
   }
-  const { competing } = node.authority;
-  if (competing.length) {
+  const { competing, rocket } = node.authority;
+  // With one picked, that one does.
+  if (competing.length && !rocket) {
     add("rockets-compete", `${competing.length} rockets have an equal right to the tree, so none speaks for it.`);
   }
-  const dates = [node.head?.createdAt ?? 0, ...(actions.get(node.coordinate) ?? []).map((action) => action.createdAt)];
-  const last = Math.max(...dates.filter((at) => at <= now));
-  if (now - last > STALE_DAYS * 86_400) add("stale", `Nothing was published about it since ${day(last)}.`);
+  const revisions = node.head ? [node.head] : node.candidates;
+  const last = [...revisions, ...actions.get(node.coordinate) ?? []].map(({ createdAt }) => createdAt)
+    .filter((at) => at <= now).reduce((latest, at) => Math.max(latest, at), 0);
+  if (last && !over && now - last > STALE_DAYS * 86_400) {
+    add("stale", `Nothing was published about it since ${day(last)}.`);
+  }
   for (const warning of node.warnings) add(warning, warningText(warning));
   return notes;
+}
+
+/**
+ * What the rest of `context` says already: `you`, `repositories`, `problem.review`, `children.unvouched`. The warnings
+ * are in `problem.warnings`.
+ */
+const SAID: ReadonlySet<WorkNote["code"]> = new Set<WorkNote["code"]>([
+  "no-signer",
+  "cannot-claim",
+  "no-repository",
+  "solutions-waiting",
+  "outsider-children",
+]);
+
+/** The notes for `context`, without those that repeat a field of it. */
+export function contextNotes(
+  snapshot: Snapshot,
+  node: ProblemNode,
+  around: Surroundings,
+  viewer: { me?: string; now: number },
+): Pick<ProblemContext, "notes"> {
+  const warnings: readonly string[] = node.warnings;
+  return some(
+    "notes",
+    workNotes(snapshot, node, around, viewer).filter(({ code }) => !SAID.has(code) && !warnings.includes(code)),
+  );
 }
 
 /** Split lists into what all of them have and what each has on top. */
@@ -271,7 +318,7 @@ export function describeWork(
   { explain, withContext, ...viewer }: { explain?: boolean; withContext?: boolean; me?: string; now: number },
 ): { rows: WorkRow[] } & Pick<NextList, "notes" | "context"> {
   const notes = explain || withContext
-    ? items.map((item) => workNotes(snapshot, item, around(item.node), viewer))
+    ? items.map(({ node }) => workNotes(snapshot, node, around(node), viewer))
     : items.map(() => []);
   // With a single row there is nothing to save.
   const { all, rest } = items.length > 1 ? common(notes) : { all: [], rest: notes };

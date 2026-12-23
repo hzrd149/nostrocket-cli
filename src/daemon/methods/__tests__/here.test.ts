@@ -1,6 +1,7 @@
 import { expect } from "@std/expect";
 import { npubEncode } from "applesauce-core/helpers/pointers";
 import { problemAt, problemEvent, rocketEvent, type TestKey, testKey } from "../../../testing/events.ts";
+import { commandsIn, mistakes } from "../../../testing/commands.ts";
 import { eventually, LOOSE, TestHome } from "../../../testing/home.ts";
 import { TestRelay } from "../../../testing/relay.ts";
 import { CliError } from "../../../rpc/errors.ts";
@@ -58,12 +59,14 @@ Deno.test("one match: discover describes it, and next goes on with it and says s
       remote: "github.com/owner/code",
       matched: "clone",
     }],
+    creatorLink: "unproven",
     reason: "The remote github.com/owner/code is a clone address of a repository that the rocket names; another key " +
-      "than the rocket's creator announced it. The rocket governs the problem tree.",
+      "than the rocket's creator announced it, and nothing proven ties the two. The rocket governs the problem tree.",
   });
   expect(next).toBe(`nostrocket next --rocket ${w.rocket} --json`);
   const list = (await home.call("problem.next", { here })).result;
   expect(list.freshness).toEqual(fresh);
+  expect(list.next).toBe("nostrocket context ID --here --json");
   expect([list.here, list.rocket, list.problems.map(({ title }) => title)]).toEqual([match, w.rocket, ["Leaf"]]);
   expect((await home.call("problem.next", {})).result.here).toBeUndefined();
 
@@ -87,10 +90,14 @@ Deno.test("no match: a fork, another host or key; discover says why and next fai
   await using home = await TestHome.create([relay]);
   const none = async (here: Checkout) => {
     const { result } = await home.call("rocket.discover", { here });
-    expect([result.total, result.candidates, result.next]).toEqual([0, [], "nostrocket rocket list --json"]);
+    expect([result.total, result.candidates, result.next]).toEqual([
+      0,
+      [],
+      "nostrocket rocket list --active --stats --json",
+    ]);
     const error = await failure(home.call("problem.next", { here }));
     expect([error.code, error.message]).toEqual(["NOT_FOUND", result.reason]);
-    expect(error.hint).toContain("nostrocket rocket list");
+    expect(commandsIn(error.hint!)).toEqual([result.next]);
     return result.reason;
   };
   for (const remote of ["github.com/fork/code", "gitlab.com/owner/code", `30617:${w.stranger.pubkey}:code`]) {
@@ -175,7 +182,8 @@ Deno.test("a problem that names the repository leads to its part of the tree, or
   expect([loose.rocket, loose.root?.id, loose.governs]).toEqual([undefined, hex("eeee1"), false]);
   // `next` lists what is below a problem, and there is nothing.
   expect(loose.next).toBe(`nostrocket context ${hex("eeee1")} --json`);
-  expect(loose.reason).toContain(loose.next);
+  const listed = (await home.call("problem.next", { here: at("github.com/owner/junk") })).result;
+  expect([listed.problems, listed.next]).toEqual([[], `nostrocket context ${hex("eeee1")} --here --json`]);
   // A stranger's rocket does not hide that the tree itself names the repository.
   const claim = rocketEvent(w.stranger, { name: "Claim", problem: w.top, tags: [["repo", api]] });
   relay.add(claim);
@@ -261,4 +269,176 @@ Deno.test("without any answer from a relay nothing is said to be missing", LOOSE
   const error = await failure(home.call("rocket.discover", { here: at("github.com/fork/code") }));
   expect(error.code).toBe("RELAYS_UNAVAILABLE");
   expect((await home.call("rocket.discover", { here: at("github.com/owner/code") })).result.total).toBe(1);
+});
+
+Deno.test("creatorLink: only the announcer's own key or word ties the creator to it", LOOSE, async () => {
+  const w = world();
+  const addresses = ["clone", "https://github.com/owner/named", "https://github.com/owner/both"];
+  const events = [
+    ...w.events,
+    repositoryEvent(w.owner, "own", [["clone", "https://github.com/owner/own"]]),
+    repositoryEvent(w.coder, "named", [addresses, ["maintainers", "junk", w.owner.pubkey]]),
+    // Whoever says it of themselves, or names somebody else, proves nothing.
+    repositoryEvent(w.coder, "other", [["clone", "https://github.com/owner/other"], ["maintainers", w.coder.pubkey]]),
+    repositoryEvent(w.stranger, "both", [["clone", "https://github.com/owner/both"]]),
+    rocketEvent(w.owner, { name: "Own", tags: [["repo", `30617:${w.owner.pubkey}:own`]] }),
+    rocketEvent(w.owner, { name: "Named", tags: [["repo", `30617:${w.coder.pubkey}:named`]] }),
+    rocketEvent(w.owner, { name: "Other", tags: [["repo", `30617:${w.coder.pubkey}:other`]] }),
+    rocketEvent(w.owner, {
+      name: "Both",
+      tags: [["repo", `30617:${w.coder.pubkey}:named`], ["repo", `30617:${w.stranger.pubkey}:both`]],
+    }),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const links = async (here: Checkout) =>
+    Object.fromEntries(
+      (await home.call("rocket.discover", { here })).result.candidates.map((it) => [it.rocket?.name, it.creatorLink]),
+    );
+  expect(await links(at("github.com/owner/own"))).toEqual({ Own: "announcer" });
+  expect(await links(at("github.com/owner/other"))).toEqual({ Other: "unproven" });
+  // Of several repositories the weakest tie counts.
+  expect(await links(at("github.com/owner/both"))).toEqual({ Named: "maintainer", Both: "unproven" });
+  // A project file says which rocket is meant, so nothing was compared.
+  expect(await links({ project: { file: ".nostrocket.json", rocket: "Own" }, ...at("github.com/owner/own") }))
+    .toEqual({ Own: undefined });
+});
+
+Deno.test("several matches: their commands keep what was asked, and mean the same", LOOSE, async () => {
+  const w = world();
+  const events = [
+    ...w.events,
+    rocketEvent(w.owner, { name: "Part", problem: problemAt(w.owner.pubkey, hex("bbbb1")), tags: [["repo", w.code]] }),
+    problemEvent(w.owner, { id: hex("cccc1"), title: "Relay's `$(x)` -x", root: w.top, parents: [w.top], at: T + 2 }),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const here = at("github.com/owner/code");
+  const asked = {
+    search: "-x  `$(x)`\nrelay's",
+    hasRepo: true,
+    updatedSince: 5,
+    explain: true,
+    withContext: true,
+    limit: 0,
+  };
+  const commands = async (params: Parameters<typeof home.call<"problem.next">>[1]) => {
+    const { data } = await failure(home.call("problem.next", { here, ...params }));
+    const found = Object.fromEntries((data as Discovery["candidates"]).map((it) => [it.rocket!.name, it.next]));
+    expect(Object.values(found).flatMap(mistakes)).toEqual([]);
+    return found;
+  };
+  const { Test, Part } = await commands(asked);
+  expect(Test).toBe(
+    `nostrocket next --rocket ${w.rocket} --search ' -x \`$(x)\` relay'\\''s' --has-repo ` +
+      "--updated-since 1970-01-01T00:00:05Z --explain --with-context --limit 0 --json",
+  );
+  // It has nothing below it, so what narrows a list is no use.
+  expect(Part).toBe(`nostrocket context ${hex("bbbb1")} --rocket 31108:${w.owner.pubkey}:Part --json`);
+  expect((await commands({ updatedSince: T, offline: true })).Test).toContain(` --updated-since ${T} --offline --json`);
+  const part = await commands({ root: "cccc1" });
+  expect(part.Test).toBe(`nostrocket next --rocket ${w.rocket} --root ${hex("cccc1")} --json`);
+  const { result } = await home.call("problem.next", { rocket: "Test", search: " -x `$(x)` relay's" });
+  expect(result.problems.map(({ id }) => id)).toEqual([hex("cccc1")]);
+});
+
+Deno.test("next --here --root: a part of the project, and nothing outside it", LOOSE, async () => {
+  const w = world();
+  const [part, other] = [hex("cccc1"), hex("eeee1")];
+  const events = [
+    ...w.events,
+    problemEvent(w.owner, { id: part, title: "Part", status: "children", root: w.top, parents: [w.top] }),
+    problemEvent(w.owner, {
+      id: hex("cccc2"),
+      title: "Below",
+      root: w.top,
+      parents: [problemAt(w.owner.pubkey, part)],
+    }),
+    problemEvent(w.stranger, { id: other, title: "Elsewhere" }),
+    repositoryEvent(w.coder, "bare", [["clone", "https://github.com/owner/bare"]]),
+    rocketEvent(w.owner, { name: "Bare", tags: [["repo", `30617:${w.coder.pubkey}:bare`]] }),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const here = at("github.com/owner/code");
+  const { result } = await home.call("problem.next", { here, root: "cccc1", withContext: true });
+  expect([result.problems.map(({ title }) => title), result.root, result.here!.root!.title])
+    .toEqual([["Below"], part, "Root"]);
+  expect(result.context!.selected).toMatchObject({ setBy: "git remotes" });
+  const error = await failure(home.call("problem.next", { here, root: "Elsewhere" }));
+  expect([error.code, error.message]).toEqual(["BAD_REQUEST", expect.stringContaining(`${other} is not in the`)]);
+  expect(commandsIn(error.hint!)).toEqual([`nostrocket next --root ${other}`]);
+  expect((await failure(home.call("problem.next", { here, root: "ffff" }))).code).toBe("NOT_FOUND");
+  // A rocket without a tree has no part either.
+  expect((await failure(home.call("problem.next", { here: at("github.com/owner/bare"), root: part }))).code)
+    .toBe("ROCKET_HAS_NO_TREE");
+});
+
+Deno.test("an outsider's matching rocket is as doubtful in context --here as in next --here", LOOSE, async () => {
+  const w = world();
+  const code = `30617:${w.stranger.pubkey}:copy`;
+  const own = problemAt(w.stranger.pubkey, hex("eeee1"));
+  const events = [
+    ...w.events,
+    // Somebody else's address, announced by the stranger, who names it for this tree and for one of their own.
+    repositoryEvent(w.stranger, "copy", [["clone", "https://github.com/owner/project"]]),
+    repositoryEvent(w.stranger, "lure", [["clone", "https://github.com/owner/lure"]]),
+    rocketEvent(w.stranger, { name: "Fake", problem: w.top, tags: [["repo", code]] }),
+    problemEvent(w.stranger, { id: hex("eeee1"), title: "Own", status: "children" }),
+    problemEvent(w.stranger, { id: hex("eeee2"), title: "Bait", root: own, parents: [own] }),
+    rocketEvent(w.stranger, { name: "Lure", problem: own, tags: [["repo", `30617:${w.stranger.pubkey}:lure`]] }),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const here = at("github.com/owner/project");
+  const list = (await home.call("problem.next", { here, withContext: true })).result;
+  const [{ id }] = list.problems;
+  const { result } = await home.call("problem.context", { ref: id, here });
+  expect([result.here, list.here!.creatorLink]).toEqual([list.here, "announcer"]);
+  expect(result.selected).toMatchObject({ name: "Fake", unvouched: true, inTree: true, setBy: "git remotes" });
+  expect(result.selected!.note).toBe(list.context!.selected!.note);
+  expect(result.repositories).toEqual(list.context!.repositories);
+  expect(result.repositories.find((it) => it.coordinate === code)!.from).toEqual([
+    { source: "selected", rocket: `31108:${w.stranger.pubkey}:Fake`, unvouched: true },
+  ]);
+  expect(result.notes!.map((it) => it.code)).toContain("doubtful-repository");
+  expect(result.rocket!.name).toBe("Test");
+  // In a tree of their own a stranger governs, and the same key did it all. Neither is said to prove anything.
+  const lure = (await home.call("problem.context", { ref: "eeee2", here: at("github.com/owner/lure") })).result;
+  expect([lure.here!.governs, lure.here!.creatorLink]).toEqual([true, "announcer"]);
+});
+
+Deno.test("context --here: a problem is shown whether one, several or no projects match", LOOSE, async () => {
+  const w = world();
+  const events = [
+    ...w.events,
+    rocketEvent(w.stranger, { name: "Other", problem: w.top, tags: [["repo", w.code]] }),
+    repositoryEvent(w.coder, "one", [["clone", "https://github.com/owner/one"]]),
+    rocketEvent(w.owner, { name: "Rival", problem: w.top, tags: [["repo", `30617:${w.coder.pubkey}:one`]] }),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const context = async (here?: Checkout, options = {}) =>
+    (await home.call("problem.context", { ref: "bbbb1", here, ...options })).result;
+  const { freshness: _, ...plain } = await context();
+  for (
+    const [here, why] of [[at("github.com/fork/code"), "No known rocket"], [at("github.com/owner/code"), "2 proj"]]
+  ) {
+    const { freshness: _fresh, unselected, ...rest } = await context(here as Checkout);
+    expect(rest).toEqual(plain);
+    expect(unselected).toContain(why as string);
+    expect(commandsIn(unselected!).flatMap(mistakes)).toEqual([]);
+  }
+  // Test and Rival have an equal right to the tree, and the checkout does not decide between them.
+  const one = await context(at("github.com/owner/one"));
+  expect([one.here!.governs, one.rocket, one.you]).toEqual([false, undefined, plain.you]);
+  expect(one.selected).toMatchObject({ name: "Rival", relation: "competes", setBy: "git remotes" });
+  expect(one.notes!.map((it) => it.code)).toContain("rockets-compete");
+  const file = await context({ project: { file: ".nostrocket.json", rocket: "Rival" }, ...at() });
+  expect(file.selected).toMatchObject({ name: "Rival", setBy: ".nostrocket.json" });
+  // Without a relay the cache still has the problem.
+  await home.restart();
+  await relay.goOffline();
+  const cut = await context(at("github.com/fork/code"));
+  expect([cut.problem.title, cut.unselected]).toEqual(["Leaf", expect.stringContaining("no relay has answered")]);
 });

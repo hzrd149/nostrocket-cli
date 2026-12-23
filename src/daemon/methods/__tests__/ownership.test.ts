@@ -189,6 +189,8 @@ Deno.test(
     for (const name of ["Main", "Core", "Twin", "Evil", "Fake"]) {
       const { total } = (await home.call("problem.next", { rocket: name })).result;
       expect([name, row(name).startable]).toEqual([name, total]);
+      const coded = (await home.call("problem.next", { rocket: name, hasRepo: true })).result;
+      expect([name, row(name).startableWithRepository]).toEqual([name, coded.total]);
     }
     expect(row("Main")).toMatchObject({ tree: "whole", startable: 2, hasRepository: true });
     expect(row("Main").sharedTreeWith).toEqual([
@@ -220,5 +222,35 @@ Deno.test("rocket show says who governs, what is around it, and whether anybody 
   expect([(await show("Evil")).unvouched, (await show("Fake")).unvouched]).toEqual([true, true]);
   expect((await show("Fake")).notGoverning).toContain("speaks for this tree");
   const idea = await show("Idea");
+  expect([main.tree, core.tree, idea.tree]).toEqual(["whole", "nested", "none"]);
   expect([idea.governing, idea.related, idea.unvouched]).toEqual([undefined, undefined, undefined]);
+});
+
+Deno.test("rocket list --stats counts the code of vouched rockets below, and no stranger's", LOOSE, async () => {
+  const [owner, stranger] = [testKey(), testKey()];
+  const at = (id: string) => problemAt(owner.pubkey, hex(id));
+  const top = at("aaaa1");
+  const add = (id: string, parent = top) =>
+    problemEvent(owner, { id: hex(id), title: id, root: top, parents: [parent] });
+  const repo = (key: typeof owner) => ["repo", `30617:${key.pubkey}:code`];
+  await using relay = TestRelay.start({
+    events: [
+      problemEvent(owner, { id: hex("aaaa1"), title: "Root", status: "children" }),
+      add("bbbb1"),
+      add("bbbb2", at("bbbb1")),
+      add("cccc1"),
+      rocketEvent(owner, { name: "Main", problem: top }),
+      rocketEvent(owner, { name: "Core", problem: at("bbbb1"), tags: [repo(owner)] }),
+      rocketEvent(owner, { name: "Plain", problem: at("bbbb1") }),
+      rocketEvent(stranger, { name: "Fake", problem: top, tags: [repo(stranger)] }),
+    ],
+  });
+  await using home = await TestHome.create([relay]);
+  const { rockets } = (await home.call("rocket.list", { stats: true })).result;
+  const rows = rockets.map((it) => [it.name, it.startable, it.startableWithRepository, it.hasRepository]).sort();
+  expect(rows).toEqual([["Core", 1, 1, true], ["Fake", 2, 2, true], ["Main", 2, 1, false], ["Plain", 1, 0, false]]);
+  for (const [rocket, , count] of rows) {
+    const { total } = (await home.call("problem.next", { rocket: rocket as string, hasRepo: true })).result;
+    expect([rocket, total]).toEqual([rocket, count]);
+  }
 });

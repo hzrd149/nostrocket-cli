@@ -101,7 +101,7 @@ export interface ProblemReadMethods {
   "problem.show": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemShow };
   "problem.history": { params: OneParams; result: ProblemHistory };
   "problem.comments": { params: OneParams & { limit?: number }; result: CommentList };
-  /** Problems that could be started now, best first. `here` takes the place of a scope. */
+  /** Problems that could be started now, best first. `here` takes the place of a rocket; `root` is a part of it then. */
   "problem.next": {
     params: ListParams & ScopeParams & WorkFilters & {
       here?: Checkout;
@@ -113,7 +113,11 @@ export interface ProblemReadMethods {
     result: NextList;
   };
   /** Everything needed to start on one problem. */
-  "problem.context": { params: OneParams & Pick<ScopeParams, "rocket" | "setBy">; result: ProblemContext };
+  "problem.context": {
+    /** `here` takes the place of a rocket. */
+    params: OneParams & Pick<ScopeParams, "rocket" | "setBy"> & { here?: Checkout };
+    result: ProblemContext;
+  };
   /** Claims of the current key, or of `key`. */
   "problem.claims": { params: ListParams & { key?: string; all?: boolean }; result: ClaimList };
 }

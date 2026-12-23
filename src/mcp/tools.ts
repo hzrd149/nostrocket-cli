@@ -138,7 +138,7 @@ const TOOLS: Tool[] = [
       search: z.string().describe("Words that must all occur").optional(),
       has_repo: z.boolean().describe("Only those whose code is known").optional(),
       updated_since: z.string().describe("Revised since: 30d ago or an ISO date").optional(),
-      context: z.boolean().describe("Add rank, ancestors, code, what you may do and what to know").optional(),
+      context: z.boolean().describe("Add rank, ancestors, code, your rights, what to know").optional(),
       limit: limit(10),
       refresh,
     },
@@ -147,10 +147,10 @@ const TOOLS: Tool[] = [
       const updatedSince = since === undefined ? undefined : parseSince(since);
       const params = { search, hasRepo, updatedSince, explain: context, withContext: context, limit, refresh };
       if (!here) return ctx.call("problem.next", { ...scope(input, ctx), ...params });
-      if (input.rocket !== undefined || input.root !== undefined || input.everywhere) {
-        throw new CliError("BAD_REQUEST", "Give here, or rocket, root or everywhere, not both");
+      if (input.rocket !== undefined || input.everywhere) {
+        throw new CliError("BAD_REQUEST", "Give here, or rocket or everywhere, not both");
       }
-      return ctx.call("problem.next", { here: await checkoutHere(globals(ctx.options)), ...params });
+      return ctx.call("problem.next", { here: await checkoutHere(globals(ctx.options)), root: input.root, ...params });
     },
   }),
   tool({
@@ -194,9 +194,13 @@ const TOOLS: Tool[] = [
       "All you need to start on a problem: text, ancestors, children, rockets, repositories, claim, the latest " +
       "solutions and comments (problem_log has the rest), and what you may do (`you`).",
     methods: ["problem.context"],
-    input: { problem, rocket, full, refresh },
-    run: ({ problem: ref, rocket, full, refresh }, ctx) =>
-      ctx.call("problem.context", { ref, ...selectedParams({ ...globals(ctx.options), rocket }), full, refresh }),
+    input: { problem, rocket, here: z.boolean().describe("As in next_problems").optional(), full, refresh },
+    run: async ({ problem: ref, rocket, here, full, refresh }, ctx) => {
+      if (here && rocket !== undefined) throw new CliError("BAD_REQUEST", "Give here or rocket, not both");
+      const options = globals(ctx.options);
+      const selected = here ? { here: await checkoutHere(options) } : selectedParams({ ...options, rocket });
+      return ctx.call("problem.context", { ref, ...selected, full, refresh });
+    },
   }),
   tool({
     name: "problem_log",
@@ -297,7 +301,7 @@ const TOOLS: Tool[] = [
     description: "Wait until something happens, such as a claim being acknowledged or a new comment. Returns at once " +
       "when there is something since the cursor, or empty after the timeout; incomplete: relays or the daemon could not be " +
       "reached, so something may have happened. Pass the returned cursor to go on without gaps; after a restart of this " +
-      "server events may repeat: go by their id. With latest it tells what changed recently and does not wait. Nothing from " +
+      "server events may repeat: go by their id. With latest: recent changes, without waiting. Nothing from " +
       "before the start is reported: check get_problem first. Your own actions are left out.",
     methods: ["watch"],
     input: {
@@ -421,8 +425,7 @@ const TOOLS: Tool[] = [
   }),
   tool({
     name: "set_problem_status",
-    description:
-      "Move a problem to another status; `you.statuses` of get_problem has the possible ones. review_problem acknowledges " +
+    description: "Set a problem's status, one of `you.statuses` in get_problem. review_problem acknowledges " +
       "claims and accepts solutions. To decline a solution, set patched with it; then acknowledge_claim of review_problem " +
       "keeps the claim it interrupted, while open ends that claim and lets anyone claim. Comment why.",
     methods: ["problem.status"],

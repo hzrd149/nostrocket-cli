@@ -64,7 +64,16 @@ Deno.test("from an unfamiliar checkout to a problem, with nothing said about the
       counts.push(JSON.parse(out).total);
     }
     expect(counts).toEqual([1, 2, 0]);
-    // From a checkout to a problem that is understood, in two calls. The project file goes with both.
+    // The second call keeps the match, without a project file.
+    const second = JSON.parse((await run(one, "context", problems[0].id, "--here", "--json")).out);
+    expect([second.here, second.selected.setBy]).toEqual([here, "git remotes"]);
+    expect((await run(one, "context", "bbbb", "--here")).out).toContain("nothing proven ties the two");
+    for (const cwd of [several, none]) {
+      const { code, out } = await run(cwd, "context", "bbbb", "--here", "--json");
+      expect([code, JSON.parse(out).selected, JSON.parse(out).unselected]).toEqual([0, undefined, expect.any(String)]);
+    }
+    expect(JSON.parse((await run(one, "next", "--here", "--root", "aaaa", "--json")).out).total).toBe(1);
+    // The project file goes with both.
     await Deno.writeTextFile(`${one}/.nostrocket.local.json`, JSON.stringify({ rocket: "One" }));
     const wide = JSON.parse((await run(one, "next", "--here", "--with-context", "--explain", "--json")).out);
     expect([wide.context.selected.setBy, wide.problems[0].rank.place, wide.problems[0].repositories])
@@ -87,6 +96,8 @@ Deno.test("from an unfamiliar checkout to a problem, with nothing said about the
       await run(cwd, "next", "--here");
     }
     expect((await run(one, "next", "--here", "--rocket", "One")).code).toBe(2);
+    expect((await run(one, "next", "--here", "--all-trees")).code).toBe(2);
+    expect((await run(one, "context", "bbbb", "--here", "--rocket", "One")).code).toBe(2);
     expect((await run(one, "discover")).code).toBe(2);
 
     expect(printed.join("\n")).not.toContain(SECRET);

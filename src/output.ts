@@ -75,10 +75,10 @@ export function reportError(error: unknown, json: boolean, exit: number = EXIT.E
   } else {
     console.error(`error: ${cleanLine(message)}`);
     if (hint) console.error(`hint: ${cleanLine(hint)}`);
-    // Candidates of an ambiguous reference, or the relays of a failed publish.
-    const details = Array.isArray(e?.data) ? e.data : (e?.data as { relays?: unknown } | undefined)?.relays;
-    if (Array.isArray(details)) {
-      for (const item of details) {
+    // Candidates of an ambiguous reference, rockets with a similar name, or the relays of a failed publish.
+    const { similar, relays } = (e?.data ?? {}) as { similar?: unknown; relays?: unknown };
+    for (const details of Array.isArray(e?.data) ? [e.data] : [similar, relays]) {
+      for (const item of Array.isArray(details) ? details : []) {
         console.error(`  ${cleanLine(typeof item === "string" ? item : JSON.stringify(item))}`);
       }
     }

@@ -12,6 +12,7 @@ import {
   type TestKey,
   testKey,
 } from "../../../testing/events.ts";
+import { mistakes } from "../../../testing/commands.ts";
 import { LOOSE, TestHome } from "../../../testing/home.ts";
 import { TestRelay } from "../../../testing/relay.ts";
 
@@ -325,4 +326,79 @@ Deno.test("a project file does not settle which of several rockets speaks for a 
   expect((await home.call("problem.tree", scope)).result.governing).toBeUndefined();
   const chosen = (await home.call("problem.next", { rocket: "Rival", withContext: true })).result;
   expect([chosen.context!.governing![0].name, chosen.context!.you.allowed.includes("edit")]).toEqual(["Rival", true]);
+});
+
+Deno.test("context: the notes of next, right for every status, and none that repeats a field", LOOSE, async () => {
+  const w = world();
+  const bait = problemAt(w.stranger.pubkey, hex("eeee1"));
+  const claimed = w.add({ id: hex("a1"), title: "Claimed", at: T + 3 });
+  const closed = w.add({ id: hex("a2"), title: "Closed", at: T + 3, status: "closed" });
+  const declined = w.add({ id: hex("a3"), title: "Declined", at: T + 3 });
+  const solution = actionEvent(w.worker, w.at("a3"), declined.id, { marker: "patched", at: T + 4, content: "x" });
+  const patched = w.add({
+    id: hex("a3"),
+    title: "Declined",
+    status: "patched",
+    at: T + 5,
+    previous: declined.id,
+    tags: [["patch", solution.id, w.worker.pubkey]],
+  });
+  const events = [
+    ...w.events,
+    claimed,
+    actionEvent(w.worker, w.at("a1"), claimed.id, { marker: "claim", at: NOW - 60 }),
+    closed,
+    actionEvent(w.worker, w.at("a2"), closed.id, { marker: "claim", at: T + 4 }),
+    declined,
+    solution,
+    patched,
+    w.add({ id: hex("a3"), title: "Declined", at: T + 6, previous: patched.id }),
+    w.add({ id: hex("a4"), title: "Lost", at: T + 3, parents: [w.at("ffff")] }),
+    w.add({ id: hex("a5"), title: "Tied", at: T + 3 }),
+    w.add({ id: hex("a5"), title: "Tied too", at: T + 3 }),
+    w.add({ id: hex("a6"), title: "Closed bait", at: T + 3, parents: [bait], status: "closed" }, w.stranger),
+    w.add({ id: hex("a7"), title: "Tied bait", at: T + 3 }, w.stranger),
+    w.add({ id: hex("a7"), title: "Tied bait too", at: T + 3 }, w.stranger),
+  ];
+  await using relay = TestRelay.start({ events });
+  await using home = await TestHome.create([relay]);
+  const context = async (ref: string) => (await home.call("problem.context", { ref })).result;
+  const notes = async (ref: string) => codes(await context(ref));
+  // Startable ones have what `next` says, but for what a field has.
+  const { problems, notes: shared = [] } = (await home.call("problem.next", { rocket: "Main", explain: true })).result;
+  const said = ["no-signer", "no-repository", "solutions-waiting", "outsider-children"];
+  for (const row of problems) {
+    const all = [...shared, ...row.notes ?? []].map(({ code }) => code);
+    expect([row.title, (await notes(row.id)).sort()])
+      .toEqual([row.title, all.filter((code) => !said.includes(code)).sort()]);
+  }
+  expect(await notes("eeee1")).toEqual(["added-by-outsider", "stale"]);
+  const root = await context("aaaa1");
+  expect([root.startable, codes(root)]).toEqual([false, ["stale"]]);
+  expect(await notes(hex("a1"))).toEqual([]);
+  expect(await notes(hex("a2"))).toEqual([]);
+  expect(await notes(hex("a3"))).toEqual(["solutions-declined", "stale"]);
+  expect(await notes(hex("a4"))).toEqual(["not-in-tree", "stale"]);
+  // The owner's own, whichever revision counts.
+  expect(await notes(hex("a5"))).toEqual(["stale"]);
+  expect(await notes(hex("a6"))).toEqual(["added-by-outsider"]);
+  expect(await notes(hex("a7"))).toEqual(["added-by-outsider", "stale"]);
+});
+
+Deno.test("context shows ordinary descriptions whole, and says how to see the rest of others", LOOSE, async () => {
+  const w = world();
+  const text = (length: number) => `${"word ".repeat(length / 5 - 1)}last.`;
+  const add = (id: string, length: number) => w.add({ id: hex(id), title: id, content: text(length) });
+  await using relay = TestRelay.start({ events: [...w.events, add("a1", 15_000), add("a2", 25_000)] });
+  await using home = await TestHome.create([relay]);
+  const { problem } = (await home.call("problem.context", { ref: hex("a1") })).result;
+  expect([problem.description, problem.descriptionTruncated, problem.descriptionRest])
+    .toEqual([text(15_000), undefined, undefined]);
+  const long = (await home.call("problem.context", { ref: hex("a2") })).result.problem;
+  expect([long.description!.length <= 20_000, long.descriptionTruncated]).toEqual([true, true]);
+  expect(long.descriptionRest).toBe(`nostrocket problem show ${hex("a2")} --full --json`);
+  expect(mistakes(long.descriptionRest!)).toEqual([]);
+  expect((await home.call("problem.show", { ref: hex("a2"), full: true })).result.description).toBe(text(25_000));
+  const { problems } = (await home.call("problem.next", { rocket: "Main", withContext: true })).result;
+  expect(Math.max(...problems.map(({ summary = "" }) => summary.length))).toBeLessThanOrEqual(160);
 });

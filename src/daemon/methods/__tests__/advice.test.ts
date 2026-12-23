@@ -1,5 +1,6 @@
 /** What errors tell to do next: commands that exist, say what is meant, and carry nothing of a stranger's. */
 import { expect } from "@std/expect";
+import { npubEncode } from "applesauce-core/helpers/pointers";
 import type { CliError } from "../../../rpc/errors.ts";
 import { typed } from "../../../rpc/effects.ts";
 import { commandsIn, mistakes } from "../../../testing/commands.ts";
@@ -56,6 +57,38 @@ Deno.test("a rocket without a tree has a code of its own, and says how to go on"
     }
   }
   expect((await failure(home.call("problem.next", { rocket: "Bear" }))).code).toBe("NOT_FOUND");
+});
+
+Deno.test("a mistyped rocket name gets the nearest ones to look at, and none is picked", LOOSE, async () => {
+  const [owner, stranger] = [testKey(), testKey()];
+  await using relay = TestRelay.start({
+    events: [
+      ...["Routstr", "routstr-core", "routstr-chat"].map((name) => rocketEvent(owner, { name })),
+      ...["Routstar", "Routsta", "Rout`str"].map((name) => rocketEvent(stranger, { name })),
+      rocketEvent(stranger, { name: "x".repeat(5_000) }),
+    ],
+  });
+  await using home = await TestHome.create([relay]);
+  const similar = async (ref: string, method: "rocket.show" | "problem.next" = "rocket.show") => {
+    const error = await failure(
+      method === "rocket.show" ? home.call(method, { ref }) : home.call(method, { rocket: ref }),
+    );
+    expect(error.code).toBe("NOT_FOUND");
+    expect(error.hint).not.toMatch(/Routst|Rout`/);
+    return (error.data as { similar?: { name: string; coordinate: string; creator: string }[] } | undefined)?.similar;
+  };
+  const found = await similar("Rutstr");
+  expect([found![0].name, found!.length]).toEqual(["Routstr", 3]);
+  for (const { coordinate, name, creator } of found!) {
+    const key = [owner, stranger].find(({ pubkey }) => coordinate === `31108:${pubkey}:${name}`)!;
+    expect(creator).toBe(npubEncode(key.pubkey));
+  }
+  expect((await similar("ROUTSTR-CROE", "problem.next"))![0].name).toBe("routstr-core");
+  // Of the key that was named, only.
+  expect((await similar(`${npubEncode(owner.pubkey)}/Routsta`))!.map(({ name }) => name)).toEqual(["Routstr"]);
+  for (const ref of ["Something else", "ab", `31108:${owner.pubkey}:Rutstr`, "y".repeat(5_000)]) {
+    expect(await similar(ref)).toBeUndefined();
+  }
 });
 
 Deno.test("what is not found, ambiguous or of the wrong kind says where to look", LOOSE, async () => {

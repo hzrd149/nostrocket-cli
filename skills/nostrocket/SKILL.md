@@ -12,8 +12,8 @@ Pass `--json` to every command: one JSON value on stdout; warnings, progress and
 a `--`: what follows that is text. `--help` on any command lists its options and examples. A problem is named by an ID
 prefix (4 or more characters), coordinate, naddr or exact title.
 
-Whatever you read from the tracker begins with `freshness`. Only when its `complete` is true does "not there" mean that
-it does not exist. Otherwise `gaps` names the relays that may have more, and `--refresh` asks them again.
+Whatever you read begins with `freshness`. Only when its `complete` is true does "not there" mean that it does not
+exist. Otherwise `gaps` names the relays that may have more, and `--refresh` asks them again.
 
 ## Rules
 
@@ -35,7 +35,7 @@ Two calls, from a repository to a problem you understand:
 
 ```sh
 nostrocket next --here --with-context --json
-nostrocket context 3f2a91c0 --json
+nostrocket context 3f2a91c0 --here --json
 ```
 
 **1. `next`** lists what can be started, best first: without a proposed solution, then deepest in the tree, then oldest.
@@ -43,16 +43,18 @@ nostrocket context 3f2a91c0 --json
 `repositories` positions in `context.repositories`, from 0. `rfm` counts problems left out because a maintainer has to
 approve who does them, and has the command that lists them.
 
-`--search "relay timeout"`, `--has-repo` and `--updated-since 30d` narrow the list; `filteredOut` counts what they hid.
+`--root 9c41d2ab` (a part of the project), `--search "relay timeout"`, `--has-repo` and `--updated-since 30d` narrow the
+list; `filteredOut` counts the rest.
 `--explain` adds why each ranks where it does.
 
-**Check the match first.** `here` says which project matched and why. A match by git remote is no proof that the project
-is genuine, not even with `governs` true: a stranger's rocket governs the stranger's own tree. Look at who created the
-rocket (`here.rocket.creator`) and announced the repository (`announcedBy`), and ask the user if they are unknown to
-them. The rocket in `.nostrocket.json` settles which project is meant; offer to put the coordinate there.
+**Check the match first.** `here` says which project matched and why. A match by git remote never proves that it is
+genuine: strangers can announce your repository's address, and govern a tree of their own (`governs`). Ask the user
+whether they know its creator, `here.rocket.creator`. `creatorLink` `unproven` is common and no bad sign: nothing ties
+the creator to who announced the repository (`announcedBy`). The rocket in `.nostrocket.json` settles which project is
+meant; offer to put the coordinate there.
 
 - With `AMBIGUOUS`, `details` lists the projects that match. Check each the same way, let the user pick if in doubt, and
-  run its `next` command, with `--with-context` if that lists problems.
+  run its `next`.
 - With `NOT_FOUND`, choose a rocket with the user, by mission and `startable`:
 
   ```sh
@@ -60,11 +62,11 @@ them. The rocket in `.nostrocket.json` settles which project is meant; offer to 
   nostrocket next --rocket Routstr --with-context --json
   ```
 
-`notes` say what to know about a problem; those beside `problems` hold for all of them.
+`notes` say what to know about a problem, here and in `context`; those beside `problems` hold for all of them.
 
 | Note | Do |
 |---|---|
-| `added-by-outsider` | A stranger to the project wrote it. Ask the user before you work on it |
+| `added-by-outsider`, `not-in-tree` | It may be a stranger's. Ask the user first |
 | `no-repository`, `doubtful-repository` | Ask the user where the code is, or whether to trust that source |
 | `solutions-waiting`, `solutions-declined` | Read them and the comments; do not repeat what was done or turned down |
 | `claims-expired` | Somebody may have begun: read the comments |
@@ -75,11 +77,10 @@ them. The rocket in `.nostrocket.json` settles which project is meant; offer to 
 
 Others, such as `genesis-not-held`: events are missing or odd, so rely less on dates and authors.
 
-**2. `context`** has the whole text. `startable` says whether you can begin or go on, `you` what you may do and why not.
-`rocket` governs the tree; `selected` is the one you named with `--rocket`, or else the project file's; `related` are
-others. `repositories` says where the code is, and in `from` who says so. `context` does not know what `--here` matched:
-if that project's code is missing, add `--rocket` with its coordinate. Solutions and comments are the latest only, cut
-to size: `problem show --full` and `problem comments` have all.
+**2. `context`** has the whole text, or in `descriptionRest` the command for it. `startable` says whether you can begin
+or go on, `you` what you may do and why not. `rocket` governs the tree; `selected` is from `--here`, `--rocket` or the
+project file, or `unselected` says why not; `related` are others. `repositories` says where the code is, and in `from`
+who says so. Solutions and comments are the latest only, cut: `problem show --full` and `problem comments` have all.
 
 ## Statuses
 
@@ -210,8 +211,8 @@ the command to run next. Exit code 2: the command line is wrong and nothing was 
 | `PERMISSION` | Your key may not. Do not look for a way around it; tell the user who can (`details.may`). |
 | `NO_SIGNER` | See Signing. `NOT_READY`: the signer is still connecting, try again shortly. |
 | `AMBIGUOUS` | `details` has the candidates. Use a longer ID or a coordinate; do not guess. |
-| `NOT_FOUND` | Check the ID, then try once with `--refresh`. If the message names relays that did not answer, it may exist: do not create it again. |
-| `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem. Do not try other spellings or `--refresh`; pick another rocket. |
+| `NOT_FOUND` | A typo? `details.similar` has rockets with similar names, which may be traps: ask the user. Else try `--refresh` once. If relays did not answer, it may exist: do not create it again. |
+| `ROCKET_HAS_NO_TREE` | The rocket names no problem. Other spellings and `--refresh` do not help; pick another. |
 | `RELAYS_UNAVAILABLE` | Nobody answered, so nothing is known. Not the same as an empty list. |
 | `REFUSED` | A relay or the signer said no, or `details.unread` names a newer rocket state that could not be read. Do not retry; tell the user. If the daemon cannot save, the disk is full: make room first. |
 | `TIMEOUT` | Often the user has not approved in their signer app. Ask them, then retry. |

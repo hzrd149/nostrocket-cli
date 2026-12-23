@@ -39,12 +39,12 @@ import {
   statusOf,
 } from "../dto.ts";
 import type { ReadHandlers } from "../main.ts";
-import { onlyProject } from "../here.ts";
+import { contextHere, projectHere, scopeHere } from "../here.ts";
 import { indexRockets, problemRockets, surroundings } from "../ownership.ts";
 import { parseKey, Reader, requireIdentity, type Scope } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
 import type { Snapshot } from "../view.ts";
-import { describeWork, nearest, searcher, workFilter } from "../work.ts";
+import { contextNotes, describeWork, nearest, searcher, workFilter } from "../work.ts";
 
 const LIST_LIMIT = 50;
 const NEXT_LIMIT = 10;
@@ -296,16 +296,15 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
     "problem.next": async (params, ctx) => {
       const limit = checkLimit(params.limit, NEXT_LIMIT);
       const passes = workFilter(params);
-      const found = params.here && await onlyProject(session.feed, params, params.here, ctx);
-      const reader = found?.reader ?? await Reader.open(session.feed, params, ctx);
-      const asked = found?.scope ?? params;
-      const scope = await reader.scope(asked);
+      const reader = await Reader.open(session.feed, params, ctx);
+      const found = params.here && await scopeHere(session.feed, reader, params, params.here, ctx);
+      const scope = found?.scope ?? await reader.scope(params);
       const { top } = scope;
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
       const key = me();
       const work = actionable(state, actions, now, top);
-      const around = surroundings(snapshot, scope.rocket, asked.setBy);
+      const around = surroundings(snapshot, scope.rocket, (found ?? params).setBy);
       const matching = work.filter(({ node }) => passes(node, around));
       const { items, ...counts } = page(matching, limit);
       const { rows, ...described } = describeWork(snapshot, items, around, { ...params, now, me: key });
@@ -324,6 +323,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         : [];
       return {
         ...(found ? { here: found.match } : {}),
+        ...(found && (rows.length || found.lone) ? { next: contextHere(rows.length ? "ID" : found.lone!) } : {}),
         ...counts,
         ...(work.length > matching.length ? { filteredOut: work.length - matching.length } : {}),
         ...described,
@@ -342,7 +342,10 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
 
     "problem.context": async (params, ctx) => {
       const reader = await Reader.open(session.feed, params, ctx);
-      const { rocket: asked, ...unselected } = await selectedRocket(reader, params);
+      const here = params.here && await projectHere(session.feed, reader, params, params.here, ctx);
+      const { rocket: asked, ...unselected } = here?.unselected === undefined
+        ? await selectedRocket(reader, here?.scope ?? params)
+        : { unselected: here.unselected };
       const node = await reader.problem(params.ref);
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
@@ -353,7 +356,8 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
           const { rocket: _rocket, root: _root, summary: _summary, ...row } = problemRow(snapshot, child, now);
           return row;
         });
-      const { governing, selected, related, repositories } = surroundings(snapshot, asked, params.setBy)(node);
+      const around = surroundings(snapshot, asked, here?.scope?.setBy ?? params.setBy)(node);
+      const { governing, selected, related, repositories } = around;
       for (const coordinate of new Set([governing?.coordinate, selected?.coordinate])) {
         const rocket = coordinate && state.rockets.get(coordinate);
         if (rocket) session.feed.warnUnread(rocket, ctx);
@@ -374,8 +378,10 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
       const lost = parents?.filter(({ id }) => !shownAbove.has(id)) ?? [];
       const uncut = blocking.length <= CONTEXT_CHILDREN && unvouched.length <= CONTEXT_CHILDREN;
       return {
+        ...(here?.match ? { here: here.match } : {}),
         problem: { ...problem, ...(lost.length ? { parents: lost } : {}) },
         startable: startable(snapshot, node, now, me()),
+        ...contextNotes(snapshot, node, around, { me: me(), now }),
         ancestors: {
           ...rest(near),
           items: near.items.map((item) => ({
