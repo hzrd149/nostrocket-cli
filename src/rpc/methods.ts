@@ -83,8 +83,13 @@ interface ListParams extends ReadOptions {
   /** Most rows to return; 0 for all. */
   limit?: number;
 }
+/** Params of a read that lists problems. */
+interface ProblemRowParams extends ListParams {
+  /** Add each problem's coordinate. */
+  coordinates?: boolean;
+}
 /** Params of a list of problems. */
-interface ProblemListParams extends ListParams, ScopeParams {
+interface ProblemListParams extends ProblemRowParams, ScopeParams {
   /** Statuses to keep, `unresolved` included. */
   status?: string[];
   /** Only problems the current key owns, may revise or holds a claim on. */
@@ -103,7 +108,7 @@ export interface ProblemReadMethods {
   "problem.list": { params: ProblemListParams & { parent?: string }; result: ProblemList };
   "problem.search": { params: ProblemListParams & { query: string }; result: ProblemList };
   "problem.tree": {
-    params: ListParams & ScopeParams & { ref?: string; status?: string[]; depth?: number; summaries?: boolean };
+    params: ProblemRowParams & ScopeParams & { ref?: string; status?: string[]; depth?: number; summaries?: boolean };
     result: ProblemTree;
   };
   "problem.show": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemShow };
@@ -111,7 +116,7 @@ export interface ProblemReadMethods {
   "problem.comments": { params: OneParams & { limit?: number }; result: CommentList };
   /** Problems that could be started now, best first. `here` takes the place of a rocket; `root` is a part of it then. */
   "problem.next": {
-    params: ListParams & ScopeParams & WorkFilters & {
+    params: ProblemRowParams & ScopeParams & WorkFilters & {
       here?: Checkout;
       /** Say why each problem ranks where it does, and what to know before choosing it. */
       explain?: boolean;
@@ -127,7 +132,7 @@ export interface ProblemReadMethods {
     result: ProblemContext;
   };
   /** Claims of the current key, or of `key`. */
-  "problem.claims": { params: ListParams & { key?: string; all?: boolean }; result: ClaimList };
+  "problem.claims": { params: ProblemRowParams & { key?: string; all?: boolean }; result: ClaimList };
 }
 
 export interface RocketReadMethods {

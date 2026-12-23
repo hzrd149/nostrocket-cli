@@ -121,6 +121,9 @@ async function selectedRocket(
   }
 }
 
+/** A problem's coordinate, for a read that asks for it. Most only need the ID, which is a third as long. */
+const located = ({ coordinates }: { coordinates?: boolean }, coordinate: string) => coordinates ? { coordinate } : {};
+
 /** Comments and solutions a reply can point at. */
 const threadIds = (list: readonly ProblemAction[] | undefined) => new Set((list ?? []).map((action) => action.id));
 
@@ -129,7 +132,13 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
 
   async function list(
     reader: Reader,
-    params: ScopeParams & { status?: string[]; mine?: boolean; review?: boolean; limit?: number },
+    params: ScopeParams & {
+      status?: string[];
+      mine?: boolean;
+      review?: boolean;
+      limit?: number;
+      coordinates?: boolean;
+    },
     from: (top: string | undefined) => ProblemNode[] | Promise<ProblemNode[]>,
     order: (a: ProblemNode, b: ProblemNode) => number = newestFirst,
   ): Promise<ProblemList> {
@@ -145,12 +154,13 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
       return !key || isMine(snapshot, node, key) || effectiveClaim(node, snapshot.actions, now)?.claimant === key;
     }).sort(order);
     const { items, ...counts } = page(found, limit);
-    return { ...counts, ...shared(snapshot, scope, items.map((node) => problemRow(snapshot, node, now))) };
+    const rows = items.map((node) => ({ ...problemRow(snapshot, node, now), ...located(params, node.coordinate) }));
+    return { ...counts, ...shared(snapshot, scope, rows) };
   }
 
-  const myClaim = (snapshot: Snapshot) => (claim: ClaimReport): MyClaim => ({
+  const myClaim = (snapshot: Snapshot, params: { coordinates?: boolean }) => (claim: ClaimReport): MyClaim => ({
     id: claim.eventId,
-    problem: problemRef(snapshot, claim.coordinate),
+    problem: { ...problemRef(snapshot, claim.coordinate), ...located(params, claim.coordinate) },
     state: claim.state,
     at: claim.claimedAt,
     expiresAt: claim.expiresAt,
@@ -205,7 +215,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
       const { governing, related } = problemRockets(snapshot, node, indexRockets(snapshot), rocket);
       const speaks = rocket?.coordinate ?? governing?.coordinate;
       return {
-        root: problemRef(snapshot, top),
+        root: { ...problemRef(snapshot, top), ...located(params, top) },
         ...(speaks ? { rocket: speaks } : {}),
         ...(governing && governing.coordinate !== speaks ? { governing: governing.coordinate } : {}),
         ...(related ? { related } : {}),
@@ -218,13 +228,19 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
           const { rocket: _rocket, root: _root, summary, ...row } = problemRow(snapshot, node, now);
           return {
             ...row,
+            ...located(params, node.coordinate),
             ...(params.summaries && summary ? { summary } : {}),
             depth,
             ...(repeated ? { repeated: true as const } : {}),
           };
         }),
         ...(loose.length
-          ? { detached: loose.slice(0, DETACHED).map((item) => problemRef(snapshot, item.coordinate)) }
+          ? {
+            detached: loose.slice(0, DETACHED).map(({ coordinate }) => ({
+              ...problemRef(snapshot, coordinate),
+              ...located(params, coordinate),
+            })),
+          }
           : {}),
       };
     },
@@ -327,7 +343,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         ...counts,
         ...(work.length > matching.length ? { filteredOut: work.length - matching.length } : {}),
         ...described,
-        ...shared(snapshot, scope, rows),
+        ...shared(snapshot, scope, rows.map((row, at) => ({ ...row, ...located(params, items[at].node.coordinate) }))),
         ...(rfm
           ? {
             rfm: {
@@ -336,7 +352,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
             },
           }
           : {}),
-        ...(yours.length ? { yours: yours.map(myClaim(snapshot)) } : {}),
+        ...(yours.length ? { yours: yours.map(myClaim(snapshot, params)) } : {}),
       };
     },
 
@@ -421,7 +437,7 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         params.all || running(claim)
       );
       const { items, ...counts } = page(found, limit);
-      return { key: npub(key), ...counts, claims: items.map(myClaim(snapshot)) };
+      return { key: npub(key), ...counts, claims: items.map(myClaim(snapshot, params)) };
     },
   };
 }
