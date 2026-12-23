@@ -18,8 +18,7 @@ A background daemon keeps the relay connections, an event cache and your signer.
 
 ## Install
 
-Linux and macOS, x64 and arm64. The tests run on Linux x64; elsewhere only the start of the command and its daemon is
-checked.
+Linux and macOS, x64 and arm64. All tests run on Linux x64; elsewhere only a few of them do.
 
 **As an executable** that does not need Deno, from [GitHub](https://github.com/hzrd149/nosrocket-cli/releases). This puts it in `~/.local/bin`
 after comparing its checksum:
