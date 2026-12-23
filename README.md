@@ -18,7 +18,18 @@ A background daemon keeps the relay connections, an event cache and your signer.
 
 ## Install
 
-Linux and macOS, x64 and arm64. So far it has only been tested on Linux x64.
+Linux and macOS, x64 and arm64. The tests run on Linux x64; elsewhere only the start of the command and its daemon is
+checked.
+
+**As an executable** that does not need Deno, from [GitHub](https://github.com/hzrd149/nosrocket-cli/releases). This puts it in `~/.local/bin`
+after comparing its checksum:
+
+```sh
+curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
+```
+
+`nostrocket update` installs later releases over an executable, also one you compiled; `--check` only looks. Run
+`nostrocket daemon restart` afterwards.
 
 **With [Deno](https://deno.com)** (tested with 2.9.8), from JSR:
 
@@ -34,22 +45,12 @@ available this way until a day later.
 
 To upgrade, run the same command with `--force`, then `nostrocket daemon restart`.
 
-**From a checkout**, as one executable that does not need Deno to run:
+**From a checkout**, as the same kind of executable:
 
 ```sh
 deno task compile
 cp .artifacts/nostrocket ~/.local/bin/   # or any other directory on your PATH
 ```
-
-**As an executable from [GitHub](https://github.com/hzrd149/nosrocket-cli/releases):** there is no release yet. Once there
-is one, this puts it in `~/.local/bin` after comparing its checksum:
-
-```sh
-curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
-```
-
-`nostrocket update` then installs later releases over an executable, also one you compiled; `--check` only looks. Run
-`nostrocket daemon restart` afterwards.
 
 **With Nix**, from a checkout: `nix build` puts the program in `result/bin/`, and `nix run . -- status` runs it.
 
@@ -119,7 +120,7 @@ nostrocket watch --for-me                        # what concerns you, as it happ
 - The proof is an https link to finished work. The problem stays open until a maintainer accepts the solution.
 
 Reviewing work as a maintainer and requesting, voting on and issuing merits are in the
-[user guide](docs/cli.md#maintain-problems).
+[user guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#maintain-problems).
 
 ## Set up a signer
 
@@ -226,7 +227,7 @@ Act on `code`, not on the message. These need the most care:
 | `AMBIGUOUS` | Several things match. `details` lists them; use a longer ID, or for `--here` the `next` command of the right one |
 | `ROCKET_HAS_NO_TREE` | The rocket exists but names no problem. Pick another rocket |
 
-The [user guide](docs/cli.md#scripts) has all codes, and what `details.outcome` says about a failed publish.
+The [user guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#scripts) has all codes, and what `details.outcome` says about a failed publish.
 
 ## Project settings
 
@@ -254,12 +255,12 @@ Relays are your own setting: see `nostrocket config get` and `nostrocket config 
 - **Ledger changes need every configured relay to answer.** One dead relay blocks them until you remove it.
 - **New rockets have no votepower**, so nobody can approve merits there by vote. Only the creator can issue them.
 
-[More limits](docs/cli.md#limits-to-know-about) are in the user guide.
+[More limits](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md#limits-to-know-about) are in the user guide.
 
 ## More
 
-- [User guide](docs/cli.md): all of the above in depth
-- [Contributing](CONTRIBUTING.md): work on the code
-- [Changelog](CHANGELOG.md)
+- [User guide](https://github.com/hzrd149/nosrocket-cli/blob/master/docs/cli.md): all of the above in depth
+- [Contributing](https://github.com/hzrd149/nosrocket-cli/blob/master/CONTRIBUTING.md): work on the code
+- [Changelog](https://github.com/hzrd149/nosrocket-cli/blob/master/CHANGELOG.md)
 
 MIT licensed.

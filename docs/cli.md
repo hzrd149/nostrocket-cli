@@ -11,13 +11,18 @@ Everything you publish is public, signed with your key, and cannot be reliably t
 
 ## Install
 
-There is no published package yet. From a checkout of this repository, with [Deno](https://deno.com) installed (tested
-with 2.9.8):
+This puts the executable of the latest [GitHub release](https://github.com/hzrd149/nosrocket-cli/releases) in `~/.local/bin`:
+
+```sh
+curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
+nostrocket status
+```
+
+Or compile it from a checkout of this repository, with [Deno](https://deno.com) installed (tested with 2.9.8):
 
 ```sh
 deno task compile
 cp .artifacts/nostrocket ~/.local/bin/   # or any other directory on your PATH
-nostrocket status
 ```
 
 To try it without compiling, run `deno task cli` followed by the command, for example `deno task cli next`. With Nix,
@@ -25,8 +30,8 @@ To try it without compiling, run `deno task cli` followed by the command, for ex
 
 ### Upgrade
 
-There is no release yet. Once there is one, `nostrocket update` replaces an executable by the one of the latest
-[GitHub release](https://github.com/hzrd149/nosrocket-cli/releases). Until then it says that there is none.
+`nostrocket update` replaces an executable by the one of the latest
+[GitHub release](https://github.com/hzrd149/nosrocket-cli/releases).
 
 ```sh
 nostrocket update --check     # only say whether there is a newer version

@@ -173,12 +173,12 @@ needs when it runs must be added in `flake.nix`, and to `publish.include` in `de
 
 ## Release
 
-There has been no release yet. The binaries are made by
+The binaries are made by
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs when a version tag reaches
 [GitHub](https://github.com/hzrd149/nosrocket-cli). `origin` may be a `nostr://` remote, so check where you push.
 
 1. Set `version` in `deno.json`. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>`; it becomes the release
-   notes. In the README and the user guide, remove what says that there is no release.
+   notes.
 2. Commit, run `deno task release:check` and `nix flake check`, push `master` to GitHub, and wait for CI to pass. The
    release workflow does not repeat the tests.
 3. Tag that commit `v<version>` and push the tag to GitHub.

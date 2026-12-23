@@ -7,6 +7,8 @@
 - Request full problem coordinates from MCP with `coordinates: true` in lists and searches.
 - File a child under the checkout's configured backlog with `problem create --project-root` or MCP `project_root: true`.
 
+## 0.1.0
+
 First release of `nostrocket`, a command line for the Nostrocket problem tracker, merits and rockets on Nostr.
 
 - Find work with `next` and `context`, in any rocket or, with `--here`, in the project of the repository you are in.
@@ -19,4 +21,4 @@ First release of `nostrocket`, a command line for the Nostrocket problem tracker
 - Set a project's default rocket, root problem and profile in `.nostrocket.json`.
 - Show dates in your system's format and time zone, with how long ago or how soon they are.
 - Upgrade a compiled executable to the latest GitHub release with `nostrocket update`.
-- Runs on Linux and macOS, on x64 and arm64; so far only tested on Linux x64.
+- Runs on Linux and macOS, on x64 and arm64; the full tests run only on Linux x64.
