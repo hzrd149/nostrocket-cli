@@ -80,7 +80,7 @@ const problem = z.string().describe("ID prefix (4+ characters), coordinate, nadd
 const rocket = z.string().describe("Name, coordinate or naddr").optional();
 const root = z.string().describe("Only at or below this problem").optional();
 const everywhere = z.boolean().describe("Ignore the project's default rocket").optional();
-const refresh = z.boolean().describe("Ask the relays again first").optional();
+const refresh = z.boolean().describe("Ask relays again").optional();
 const full = z.boolean().describe("Do not cut long text").optional();
 const limit = (fallback: number) => z.int().min(0).describe(`Default ${fallback}; 0 for all`).optional();
 const summaries = z.boolean().describe("Add each problem's summary").optional();
@@ -135,7 +135,7 @@ const TOOLS: Tool[] = [
       rocket,
       root,
       everywhere,
-      here: z.boolean().describe("Only the project of the repository you work in, by its git remotes").optional(),
+      here: z.boolean().describe("Only the project of the repository you are in").optional(),
       limit: limit(10),
       refresh,
     },
