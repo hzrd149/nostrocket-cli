@@ -1,6 +1,7 @@
 import { Command } from "@cliffy/command";
 import { project, withDaemon } from "../context.ts";
-import { fields, output, short, shortNpub, table, time } from "../output.ts";
+import { fields, short, show, table, time } from "../output.ts";
+import { person, shortPerson } from "../people.ts";
 import { CliError } from "../rpc/errors.ts";
 import type { RocketList, RocketShow } from "../rpc/types.ts";
 import * as write from "./rocket-write.ts";
@@ -28,7 +29,7 @@ function renderShow(rocket: RocketShow): void {
   fields([
     ["name", `${rocket.name}${rocket.deleted ? " [DELETED]" : ""}`],
     ["coordinate", rocket.coordinate],
-    ["creator", rocket.creator],
+    ["creator", person(rocket.creator)],
     ["mission", rocket.mission],
     ["part of", rocket.carrier],
     ["updated", time(rocket.updatedAt)],
@@ -44,7 +45,7 @@ function renderShow(rocket: RocketShow): void {
     ],
     ["unvouched", rocket.unvouched && "nobody with a say over its problem stands behind it"],
     ["authority", rocket.notGoverning && `NOT GOVERNING ITS TREE: ${rocket.notGoverning}`],
-    ["editors", rocket.editors],
+    ["editors", rocket.editors?.map(person)],
     ["repositories", rocket.repositories?.map((repository) => repository.coordinate)],
     ["links", rocket.links?.map((link) => link.label === link.url ? link.url : `${link.label}: ${link.url}`)],
     ["merits", `${rocket.merits} issued to ${rocket.holders} holders; votepower ${rocket.votepower}`],
@@ -60,7 +61,7 @@ function renderStats(list: RocketList): void {
     ["name", "creator", "can start", "with code", "names code", "tree", "part of", "shares its tree with"],
     list.rockets.map((it) => [
       `${it.name}${it.unvouched ? ` ${UNVOUCHED}` : ""}`,
-      shortNpub(it.creator),
+      shortPerson(it.creator),
       it.startable ?? "?",
       it.startableWithRepository ?? "?",
       it.hasRepository ? "yes" : "no",
@@ -91,7 +92,8 @@ export const rocketCommand = new Command()
       .example("Which projects have work", "nostrocket rocket list --active --stats --json")
       .action((options) =>
         withDaemon(options, async (rpc) =>
-          output(
+          await show(
+            rpc,
             options,
             await rpc.call("rocket.list", {
               ...readParams(options),
@@ -106,7 +108,7 @@ export const rocketCommand = new Command()
                   ["name", "creator", "updated", "merits", "mission"],
                   list.rockets.map((
                     it,
-                  ) => [it.name, shortNpub(it.creator), day(it.updatedAt), it.merits, short(it.mission, 70)]),
+                  ) => [it.name, shortPerson(it.creator), day(it.updatedAt), it.merits, short(it.mission, 70)]),
                 );
               }
               footer(list.rockets.length, list);
@@ -124,7 +126,7 @@ export const rocketCommand = new Command()
       .action((options, ref) =>
         withDaemon(options, async (rpc) => {
           const params = { ...readParams(options), ref: rocketRef(options, ref), full: options.full };
-          output(options, await rpc.call("rocket.show", params), renderShow);
+          await show(rpc, options, await rpc.call("rocket.show", params), renderShow);
         })
       ),
   )
@@ -137,7 +139,7 @@ export const rocketCommand = new Command()
       .action((options, ref) =>
         withDaemon(options, async (rpc) => {
           const params = { ...readParams(options), ref: rocketRef(options, ref), full: options.full };
-          output(options, await rpc.call("rocket.history", params), (result) => {
+          await show(rpc, options, await rpc.call("rocket.history", params), (result) => {
             table(
               ["state", "at", "merits", "lots", "mission"],
               result.states.map((it) => [short(it.id, 8), day(it.at), it.merits, it.lots, short(it.mission, 60)]),
@@ -156,10 +158,10 @@ export const rocketCommand = new Command()
       .action((options, ref) =>
         withDaemon(options, async (rpc) => {
           const params = { ...readParams(options), ref: rocketRef(options, ref), limit: options.limit };
-          output(options, await rpc.call("rocket.merits", params), (result) => {
+          await show(rpc, options, await rpc.call("rocket.merits", params), (result) => {
             table(
               ["key", "merits", "votepower", "lots"],
-              result.holders.map((holder) => [holder.key, holder.merits, holder.votepower, holder.lots]),
+              result.holders.map((holder) => [person(holder.key), holder.merits, holder.votepower, holder.lots]),
             );
             footer(result.holders.length, result, "holders shown");
             line(`${result.issued} merits issued, votepower ${result.votepower}`);

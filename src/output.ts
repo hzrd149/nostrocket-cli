@@ -1,8 +1,11 @@
 import { Table } from "@cliffy/table";
 import { globals } from "./context.ts";
-import { formatDate, localDates } from "./dates.ts";
+import { type DateForm, formatDate, localDates } from "./dates.ts";
+import { learnNames, person, withNames } from "./people.ts";
 import { cleanLine, redact } from "./redact.ts";
+import type { RpcClient } from "./rpc/client.ts";
 import { CliError } from "./rpc/errors.ts";
+import type { ReadOptions } from "./rpc/types.ts";
 
 /** Process exit codes. */
 export const EXIT = {
@@ -24,6 +27,17 @@ export function toJson(data: unknown): string {
 export function output<T>(options: unknown, data: T, human: (data: T) => void): void {
   if (globals(options).json) console.log(toJson(data));
   else human(data);
+}
+
+/** {@link output} for an answer that names people: learns who they are first, unless it is for `--json`. */
+export async function show<T>(
+  rpc: Pick<RpcClient, "call">,
+  options: unknown,
+  data: T,
+  human: (data: T) => void,
+): Promise<void> {
+  if (!globals(options).json) await learnNames(rpc, data, options as ReadOptions);
+  output(options, data, human);
 }
 
 /** Render rows as a borderless table with a header. Cells are untrusted: control characters are stripped. */
@@ -52,15 +66,16 @@ export function short(id: string | undefined, length = 12): string {
   return id ? id.slice(0, length) : "";
 }
 
-/** Shorten an npub for tables. DTOs carry the npub, so commands never need to encode one. */
-export function shortNpub(npub: string | undefined): string {
-  return npub && npub.length > 20 ? `${npub.slice(0, 12)}…${npub.slice(-6)}` : npub ?? "";
-}
-
 /** Format a unix-seconds timestamp for humans; `day` in `commands/shared.ts` is the short form for tables. */
 export function time(seconds: number | undefined): string {
   return formatDate(seconds);
 }
+
+/** Text that the daemon wrote, with local dates and with names. Dates go first, so that a name cannot pass for one. */
+export const sentence = (text: string, form?: DateForm): string => withNames(localDates(text, form));
+
+/** For `JSON.stringify` in text for people. */
+const named = (_key: string, value: unknown) => typeof value === "string" ? person(value) : value;
 
 /** Print an error (as JSON on stderr with `--json`) and return the exit code. `advice` is for one without a hint. */
 export function reportError(error: unknown, json: boolean, exit: number = EXIT.ERROR, advice?: string): number {
@@ -73,13 +88,13 @@ export function reportError(error: unknown, json: boolean, exit: number = EXIT.E
   if (json) {
     console.error(toJson({ error: { code, message, hint, details: e?.data } }));
   } else {
-    console.error(`error: ${cleanLine(localDates(message))}`);
-    if (hint) console.error(`hint: ${cleanLine(localDates(hint))}`);
+    console.error(`error: ${cleanLine(sentence(message))}`);
+    if (hint) console.error(`hint: ${cleanLine(sentence(hint))}`);
     // Candidates of an ambiguous reference, rockets with a similar name, or the relays of a failed publish.
     const { similar, relays } = (e?.data ?? {}) as { similar?: unknown; relays?: unknown };
     for (const details of Array.isArray(e?.data) ? [e.data] : [similar, relays]) {
       for (const item of Array.isArray(details) ? details : []) {
-        console.error(`  ${cleanLine(typeof item === "string" ? item : JSON.stringify(item))}`);
+        console.error(`  ${cleanLine(typeof item === "string" ? item : JSON.stringify(item, named))}`);
       }
     }
   }

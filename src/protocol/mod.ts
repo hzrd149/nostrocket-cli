@@ -25,6 +25,7 @@ export {
   type NostrEvent,
   PROBLEM_KIND,
   PRODUCT_KIND,
+  PROFILE_KIND,
   ProtocolError,
   type ProtocolErrorCode,
   type Reference,
@@ -45,6 +46,7 @@ export {
   type ProblemStatus,
   STATUS_TRANSITIONS,
 } from "./problem.ts";
+export { parseProfile, safeName } from "./profile.ts";
 export { parseRepository, type RepositoryAnnouncement } from "./repository.ts";
 export { type ProblemRole } from "./authority.ts";
 export { deletionFor, type DeletionIndex, type DeletionMark, indexDeletions } from "./deletions.ts";

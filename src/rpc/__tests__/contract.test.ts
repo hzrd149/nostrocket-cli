@@ -21,6 +21,7 @@ const METHODS: { [M in MethodName]: "core" | "session" } = {
   "config.get": "session",
   "config.set": "session",
   "config.unset": "session",
+  "profile.names": "session",
   "problem.list": "session",
   "problem.search": "session",
   "problem.tree": "session",

@@ -61,6 +61,7 @@ export const EFFECTS: Record<MethodName, Effect> = {
   "cache.backup": "settings",
   "config.set": "settings",
   "config.unset": "settings",
+  "profile.names": "none",
   "problem.list": "none",
   "problem.search": "none",
   "problem.tree": "none",

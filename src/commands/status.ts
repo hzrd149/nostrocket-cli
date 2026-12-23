@@ -1,6 +1,7 @@
 import { Command } from "@cliffy/command";
-import { withDaemon } from "../context.ts";
-import { fields, output, time } from "../output.ts";
+import { globals, withDaemon } from "../context.ts";
+import { fields, output, show, time } from "../output.ts";
+import { learnNames, person } from "../people.ts";
 import type { DaemonStatus } from "../rpc/types.ts";
 
 /** Render a daemon status for humans. */
@@ -17,7 +18,7 @@ export function renderStatus(status: DaemonStatus): void {
           signer.storage ? ` (${signer.storage === "env" ? "from NOSTROCKET_KEY" : signer.storage})` : ""
         }`,
     ],
-    ["npub", signer.npub],
+    ["npub", signer.npub && person(signer.npub)],
     ["signer error", signer.error],
     ["relays", status.relays.map((relay) => `${relay.url}${relayNote(relay)}`)],
     ["events", status.events],
@@ -35,11 +36,20 @@ export const statusCommand = new Command()
     if (options.watch) {
       // Loaded only here, so that other commands start without RxJS.
       const { follow$, stream$ } = await import("./follow.ts");
-      return await follow$(options, (rpc) => stream$<DaemonStatus>(rpc, "daemon.watch", {})).forEach((message) => {
+      const { concatMap } = await import("rxjs");
+      const { json } = globals(options);
+      return await follow$(
+        options,
+        (rpc) =>
+          stream$<DaemonStatus>(rpc, "daemon.watch", {}).pipe(concatMap(async (status) => {
+            if (!json) await learnNames(rpc, status);
+            return status;
+          })),
+      ).forEach((message) => {
         if (message.type === "item") output(options, message.item, renderStatus);
       });
     }
-    await withDaemon(options, async (rpc) => output(options, await rpc.call("daemon.status", {}), renderStatus));
+    await withDaemon(options, async (rpc) => show(rpc, options, await rpc.call("daemon.status", {}), renderStatus));
   });
 
 function relayNote({ state, error, connected, hint }: DaemonStatus["relays"][number]): string {

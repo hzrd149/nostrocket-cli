@@ -78,6 +78,22 @@ export interface CacheMethods {
   "cache.backup": { params: NoParams; result: { backup: string } };
 }
 
+export interface ProfileMethods {
+  /**
+   * The names that people (npubs, at most 500) gave themselves, for text that people read. Anybody can take any name, so
+   * it proves nothing. Who has none, or is not known in time, is left out: this waits for relays only briefly and never
+   * fails or warns because of them. It says nothing about freshness, and is no read in that sense.
+   */
+  "profile.names": {
+    params: {
+      keys: string[];
+      /** `never`: only the cache. `again`: also those asked for recently. Otherwise what is missing or old. */
+      ask?: "never" | "again";
+    };
+    result: { names: Record<string, string> };
+  };
+}
+
 /** Params of a list. */
 interface ListParams extends ReadOptions {
   /** Most rows to return; 0 for all. */
@@ -291,6 +307,7 @@ export type Declared =
   & SignerMethods
   & ConfigMethods
   & CacheMethods
+  & ProfileMethods
   & ProblemReadMethods
   & RocketReadMethods
   & ProblemWriteMethods
