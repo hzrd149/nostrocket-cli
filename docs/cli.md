@@ -21,7 +21,32 @@ nostrocket status
 ```
 
 To try it without compiling, run `deno task cli` followed by the command, for example `deno task cli next`. With Nix,
-`nix build` puts the program in `result/bin/`. `nostrocket update` does nothing yet.
+`nix build` puts the program in `result/bin/`.
+
+### Upgrade
+
+There is no release yet. Once there is one, `nostrocket update` replaces an executable by the one of the latest
+[GitHub release](https://github.com/hzrd149/nosrocket-cli/releases). Until then it says that there is none.
+
+```sh
+nostrocket update --check     # only say whether there is a newer version
+nostrocket update
+nostrocket daemon restart     # for every profile whose daemon is running; it keeps the old code until then
+nostrocket skill install      # if you installed the skill
+```
+
+It downloads the new executable beside the old one, compares it with the SHA-256 in the release, starts it once, and
+only then puts it in place. If anything fails, the old one stays as it was. The checksum comes from the same release, so
+it shows a damaged download, not that somebody took over the repository.
+
+- It never replaces anything but a compiled `nostrocket`. In a checkout, or installed with Nix or `deno install`, it
+  fails with `REFUSED` and says how to upgrade there. `--check` works everywhere.
+- It never installs an older version.
+- GitHub sees your IP address, as for any download, and nothing about your profile or keys.
+
+With `--json`, `state` is `unreleased`, `current`, `available`, `updated`, or `ahead` if yours is newer than the latest
+release. All of these exit with 0. `version` is the one that ran the command, `latest` the one of the release, and
+`hint` says what to do next.
 
 ## Look around
 
@@ -232,7 +257,7 @@ published:   bdfdb33aecd3…
 problem:     31971:968020fe…:1821b3dff41a…
 status:      open
 claim:       active
-expires:     2026-12-24 03:07:05Z
+expires:     12/24/2026, 3:07 AM (in 23 hours)
 accepted by: ws://127.0.0.1:38623/
 next:        nostrocket problem solve 1821b3dff41a… --proof URL
 ```
@@ -272,8 +297,8 @@ nostrocket problem maintainers add 1821b3df npub1…         # for this problem 
 ```
 
 ```text
-id        status  updated     rocket  title                        note
-1821b3df  open    2026-12-23  Relays  The relay list is hardcoded  claimed by Ann (npub14kyc42w…) (until …); 1 solution
+id        status  updated                   rocket  title                        note
+1821b3df  open    12/23/2026 (2 hours ago)  Relays  The relay list is hardcoded  claimed by Ann (npub14kyc42w…) (until …); 1 solution
 ```
 
 Check the linked work yourself before you accept it. To decline a solution, record it, give the problem back to whoever
@@ -407,6 +432,7 @@ one:
 | `PERMISSION`, `CONFIRM_REQUIRED` | Your key may not do this, or it needs `--yes` |
 | `CONFLICT` | Something changed, somebody else holds it, or another key would sign. Read again, then decide |
 | `RELAYS_UNAVAILABLE` | Too few relays answered. This is not the same as an empty result |
+| `GITHUB_UNAVAILABLE` | `update` could not reach GitHub, or GitHub wants you to wait. Nothing was changed |
 | `REFUSED` | A relay, the signer or a rule said no; trying again will not help. A rocket is not changed while its daemon cannot save events: make room on the disk first |
 | `TIMEOUT`, `DAEMON_UNAVAILABLE` | No answer in time, or no daemon |
 | `UNCERTAIN` | It may have been published |

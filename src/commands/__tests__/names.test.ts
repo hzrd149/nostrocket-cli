@@ -1,6 +1,7 @@
 import { expect } from "@std/expect";
 import { npubEncode, nsecEncode } from "applesauce-core/helpers/pointers";
 import { learnNames, npubsIn, person, shortPerson, withNames } from "../../people.ts";
+import { sentence } from "../../output.ts";
 import type { RpcClient } from "../../rpc/client.ts";
 import { CliError } from "../../rpc/errors.ts";
 import { Cli } from "../../testing/cli.ts";
@@ -48,7 +49,7 @@ Deno.test("names stand beside the npubs for people, and nowhere in JSON", LOOSE,
   await shows(["problem", "show", "bbbb"], `owner:      Ann (${ann})`, `claimed by ${none} (`);
   await shows(["problem", "history", "bbbb"], `Ann (${short(ann)})`);
   // The hostile name is not taken, and the text of a comment stays as it was written.
-  await shows(["problem", "comments", "bbbb"], `Z  Eve x (${eve})\n  ask ${none}\n`);
+  await shows(["problem", "comments", "bbbb"], `  Eve x (${eve})\n  ask ${none}\n`);
   await shows(["watch", "--latest", "10"], `Eve x (${short(eve)}) bbbb`, `Ann (${short(ann)}) updated rocket Test`);
   await shows(["problem", "comment", "bbbb", "hi", "--dry-run", "--pubkey", ann], `checked: Ann (${ann}) may`);
   await shows(["rocket", "list", "--offline"], `Ann (${short(ann)})`);
@@ -85,6 +86,12 @@ Deno.test("npubs in texts: the daemon's sentences get names, commands and rocket
   await learnNames(daemon({ [npub]: "Ann" }), { by: npub });
   expect(withNames(`claimed by ${npub} (until), see \`x ${npub}\` or ${npub}/Test`))
     .toBe(`claimed by Ann (${npub}) (until), see \`x ${npub}\` or ${npub}/Test`);
+  expect(withNames(`Close "ask ${npub}" of ${npub}`)).toBe(`Close "ask ${npub}" of Ann (${npub})`);
+  // A name like a date stays a name, and the claim's date becomes a local one.
+  await learnNames(daemon({ [npub]: "until 2020-01-01" }), { by: npub });
+  const both = sentence(`claimed by ${npub} (until 2026-12-24T16:58:37Z)`);
+  expect(both).toContain(`claimed by until 2020-01-01 (${npub}) (until `);
+  expect(both).not.toContain("16:58:37Z");
   expect(npubsIn({ a: [npub, { note: `by ${npub}.` }], content: npubEncode(testKey().pubkey) })).toEqual([npub]);
   // The name was taken back.
   await learnNames(daemon({}), { by: npub });

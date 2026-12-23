@@ -29,8 +29,10 @@ import {
   withLatestFrom,
 } from "rxjs";
 import { globals, pathsFor } from "../context.ts";
+import { formatDate } from "../dates.ts";
 import { EXIT, short, toJson } from "../output.ts";
 import { learnNames, shortPerson } from "../people.ts";
+import { connectDaemon } from "../rpc/connect.ts";
 import { cleanLine } from "../redact.ts";
 import { unixNow } from "../reactive.ts";
 import type { RpcClient } from "../rpc/client.ts";
@@ -42,7 +44,8 @@ import { rocketName } from "./shared.ts";
 
 type Happening = Exclude<WatchEvent, { type: "ready" }>;
 
-const clock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(5, 19).replace("T", " ");
+/** Says how long ago only for what is not happening now. */
+const clock = (seconds: number) => formatDate(seconds, "exact");
 
 function describe(event: Happening): string {
   switch (event.type) {
@@ -138,7 +141,6 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
   // Where the watch is: each new connection starts from what the ones before delivered. With --for-me it belongs to
   // one identity, because another one has not seen what concerns it.
   const position = {
-    rpc: undefined as RpcClient | undefined,
     tracker: saved ? new CursorTracker(saved) : fresh(),
     signer: params.forMe ? saved?.signer : undefined,
     // Why it does not hear anything at the moment, if so.
@@ -166,7 +168,7 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
   };
 
   const items$ = follow$(options, (rpc) =>
-    defer(() => identify(position.rpc = rpc)).pipe(
+    defer(() => identify(rpc)).pipe(
       switchMap(() =>
         stream$<WatchEvent>(rpc, "watch", {
           ...params,
@@ -223,10 +225,19 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
 
   // Saved at once, so a run that ends before the first event still resumes from where it began.
   if (!saved) await save();
+  // Names have a connection of their own: the watched one closes before the last of what it brought is printed.
+  const people: { rpc?: Promise<RpcClient> } = {};
+  const learn = async (event: Happening) => {
+    const connecting = people.rpc ??= connectDaemon(paths, { autostart: false });
+    const rpc = await connecting.catch(() => undefined);
+    if (rpc && !rpc.closed) await learnNames(rpc, event);
+    // The daemon was restarted, say. The next event tries again.
+    else if (people.rpc === connecting) people.rpc = undefined;
+  };
   // After everything that decides what is delivered and when the watch ends, so that a name can change neither. All are
   // asked for at once, and the end, or an error, waits in line behind the events before it.
   const named$ = json ? lines$ : lines$.pipe(
-    map((line) => ({ line, known: line.type === "news" && position.rpc && learnNames(position.rpc, line.event) })),
+    map((line) => ({ line, known: line.type === "news" && learn(line.event) })),
     materialize(),
     concatMap(async (message) => {
       if (message.kind === "N") await message.value.known;
@@ -252,7 +263,8 @@ export async function runWatch(options: unknown, params: WatchParams, run: Watch
       return line;
     }),
     reduce((count, line) => count + (line.type === "news" ? 1 : 0), 0),
-  ));
+  )).finally(() => people.rpc?.then((rpc) => rpc.close(), () => {}));
+
   if (delivered || run.timeout === undefined || run.latest !== undefined && !position.deaf) return EXIT.OK;
   // Nothing happened, or nothing could have been noticed: only the first is no error.
   const error = await outOfReach(options) ?? position.deaf;

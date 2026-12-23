@@ -97,6 +97,62 @@ Deno.test(
   },
 );
 
+Deno.test(
+  "dates are local with a distance for people, and exact and the same for everyone in --json",
+  LOOSE,
+  async () => {
+    const w = world();
+    const claimant = testKey();
+    const [, leaf] = w.events;
+    const at = NOW - 750;
+    const claim = actionEvent(claimant, problemAt(w.owner.pubkey, id("bbbb")), leaf.id, { marker: "claim", at });
+    await using relay = TestRelay.start({ events: [...w.events, claim] });
+    await using cli = await Cli.create();
+    await cli.json(["config", "set", "relays", relay.url]);
+    // The daemon keeps running in UTC and US English.
+    await cli.run(["problem", "list"]);
+    const german = { env: { LC_ALL: "", LC_TIME: "de_DE.UTF-8", TZ: "Asia/Tokyo" } };
+    const [day, clock] = [String.raw`\d{1,2}\.\d{1,2}\.\d{4}`, String.raw`\d\d:\d\d`];
+    const list = (await cli.run(["problem", "list"], german)).out;
+    expect(list).toMatch(
+      new RegExp(`^bbbb0000  open +${day} \\(1\\d minutes ago\\) .*\\(until ${day}, in 23 hours\\)$`, "m"),
+    );
+    const { out } = await cli.run(["problem", "show", "bbbb"], german);
+    expect(out).toMatch(new RegExp(`^blocked: .*\\(until ${day}, ${clock}, in 23 hours\\) *$`, "m"));
+    expect(out).toMatch(new RegExp(`^updated: +${day}, ${clock} \\(1\\d minutes ago\\), 1 revisions$`, "m"));
+    const expires = new Intl.DateTimeFormat("de-DE", {
+      timeZone: "Asia/Tokyo",
+      dateStyle: "medium",
+    }).format((at + 86_400) * 1000).replace(/^0|(?<=\.)0/g, "");
+    expect((await cli.run(["claims", "--key", claimant.pubkey], german)).out).toContain(`${expires} (in 23 hours)`);
+    const old = await cli.run(["watch", "--latest", "1", "--type", "claim"], german);
+    expect(old.out).toMatch(new RegExp(`^${day}, ${clock}:\\d\\d \\(1\\d minutes ago\\) npub1`));
+    for (const LC_ALL of ["", "C", "POSIX", "xx@bad", "en_DK.UTF-8"]) {
+      const { code, err } = await cli.run(["problem", "list"], { env: { LC_ALL, LANG: "", TZ: "No/Where" } });
+      expect([LC_ALL, code, err]).toEqual([LC_ALL, 0, ""]);
+    }
+
+    for (const args of [["problem", "show", "bbbb"], ["problem", "list"], ["claims", "--key", claimant.pubkey]]) {
+      const { freshness: _, ...plain } = await cli.json([...args, "--offline"]);
+      const { freshness: __, ...abroad } = await cli.json([...args, "--offline"], german);
+      expect(abroad).toEqual(plain);
+    }
+    const iso = new Date((at + 86_400) * 1000).toISOString().replace(".000Z", "Z");
+    expect((await cli.json(["problem", "show", "bbbb"], german)).blocked).toEqual([
+      expect.stringContaining(`(until ${iso})`),
+    ]);
+
+    await relay.goOffline();
+    await cli.run(["daemon", "stop"]);
+    const [human, json] = [
+      await cli.run(["problem", "list", "--offline"], german),
+      await cli.run(["problem", "list", "--offline", "--json"]),
+    ];
+    expect(human.err + human.out).toMatch(new RegExp(`cache from ${day}, ${clock} \\(`));
+    expect(json.err).toMatch(/cache from \d{4}-\d\d-\d\dT[\d:]+Z/);
+  },
+);
+
 Deno.test("--coordinates names every listed problem in full, and only when asked", LOOSE, async () => {
   const w = world();
   const me = testKey();

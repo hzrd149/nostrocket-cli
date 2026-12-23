@@ -62,6 +62,12 @@ export const shortPerson = (npub: string | undefined): string =>
 /** Whether this person's name is known, for places that otherwise do not show who it is. */
 export const isNamed = (npub: string): boolean => names.has(npub);
 
-/** The daemon's own sentences, with names beside the npubs. Commands in backticks and `npub1…/Name` stay as they are. */
+/**
+ * Text that the daemon wrote, with names beside the npubs. Quoted titles, commands in backticks and `npub1…/Name` stay as
+ * they are.
+ */
 export const withNames = (text: string): string =>
-  text.replace(new RegExp(`\`[^\`]*\`|\\b${NPUB}(?!/)`, "g"), (found) => found[0] === "`" ? found : person(found));
+  text.replace(
+    new RegExp(`"[^"]*"|\`[^\`]*\`|\\b${NPUB}(?!/)`, "g"),
+    (found) => /^["`]/.test(found) ? found : person(found),
+  );

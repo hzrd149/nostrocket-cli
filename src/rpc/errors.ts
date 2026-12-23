@@ -24,6 +24,8 @@ export type ErrorCode =
   | "REFUSED"
   /** No relay answered, so an empty result would be a lie or a write reached nobody. */
   | "RELAYS_UNAVAILABLE"
+  /** `update` could not ask GitHub for the latest release, or not get all of it. Nothing was changed. */
+  | "GITHUB_UNAVAILABLE"
   /** An event was sent but no configured relay confirmed it. It may or may not be published: look before retrying. */
   | "UNCERTAIN"
   | "DAEMON_UNAVAILABLE"

@@ -24,6 +24,7 @@ const CODES: Record<ErrorCode, true> = {
   TIMEOUT: true,
   REFUSED: true,
   RELAYS_UNAVAILABLE: true,
+  GITHUB_UNAVAILABLE: true,
   UNCERTAIN: true,
   DAEMON_UNAVAILABLE: true,
   INTERNAL: true,
@@ -79,6 +80,7 @@ Deno.test("every command, flag, status and error code in the skill exists", asyn
   expect(Object.keys(CODES).filter((code) => !codes.includes(code))).toEqual([
     "UNKNOWN_METHOD",
     "SIGNER_EXISTS",
+    "GITHUB_UNAVAILABLE",
     "INTERNAL",
   ]);
 

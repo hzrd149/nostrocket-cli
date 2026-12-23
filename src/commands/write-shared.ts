@@ -1,8 +1,8 @@
 /** Options and rendering the write commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
 import { globals, withDaemon } from "../context.ts";
-import { fields, short, show, time } from "../output.ts";
-import { person, withNames } from "../people.ts";
+import { fields, sentence, short, show, time } from "../output.ts";
+import { person } from "../people.ts";
 import { affectedChange } from "../rpc/affected.ts";
 import type { RpcClient } from "../rpc/client.ts";
 import { CliError } from "../rpc/errors.ts";
@@ -77,21 +77,21 @@ function renderDryRun(result: DryRunResult): void {
   console.log("DRY RUN: nothing was signed or published");
   if (result.withoutSigner) console.log("The daemon has no signer for this key, so a real run would not work as is.");
   fields([
-    ["would", withNames(result.summary)],
+    ["would", sentence(result.summary)],
     ["problem", result.problem],
     ["rocket", result.rocket],
     ["status", result.status],
     ["problem status", result.problemStatus],
     ["given to", result.recordsClaim && `${person(result.recordsClaim.by)} by claim ${result.recordsClaim.id}`],
     ["ends claim of", result.endsClaim && person(result.endsClaim.by)],
-    ["note", result.note && withNames(result.note)],
+    ["note", result.note && sentence(result.note)],
     ["affected", affectedLines(result)],
     ["already done", result.existing && `event ${result.existing}; a real run publishes nothing`],
     ["needs", result.needsConfirm && "--yes"],
     ["relays", result.relays],
     ["not allowed", result.refused],
   ]);
-  for (const check of result.checks) line(`checked: ${withNames(check)}`);
+  for (const check of result.checks) line(`checked: ${sentence(check)}`);
   console.log("");
   block(JSON.stringify(result.event, null, 2), "");
 }
@@ -112,7 +112,7 @@ export function renderWrite(result: WriteOutcome): void {
     ["held by", result.holder && person(result.holder)],
     ["ahead of you", result.ahead?.map(person)],
     ["expires", result.expiresAt && time(result.expiresAt)],
-    ["note", result.note && withNames(result.note)],
+    ["note", result.note && sentence(result.note)],
     ["accepted by", result.unchanged ? undefined : result.relays.accepted],
     ["failed", result.relays.failed.length ? result.relays.failed.map(failedLine) : undefined],
     ["next", result.next],

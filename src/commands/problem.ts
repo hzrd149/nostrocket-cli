@@ -1,6 +1,6 @@
 import { Command } from "@cliffy/command";
 import { withDaemon } from "../context.ts";
-import { fields, short, show as print, table, time } from "../output.ts";
+import { fields, sentence, short, show as print, table, time } from "../output.ts";
 import { person, shortPerson, withNames } from "../people.ts";
 import type { ProblemDetail, ProblemList, ProblemRow, ProblemShow, ProblemTree } from "../rpc/types.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
@@ -31,13 +31,13 @@ import {
 const STATUSES = among([...PROBLEM_STATUSES, "unresolved"]);
 const REF = "Problem: coordinate, naddr, unique ID prefix (4+ characters) or exact title.";
 
-const waiting = ({ total, items: [first] }: NonNullable<ProblemRow["pendingClaims"]>): string =>
-  `${shortPerson(first.by)} since ${time(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
+const waiting = ({ total, items: [first] }: NonNullable<ProblemRow["pendingClaims"]>, date = time): string =>
+  `${shortPerson(first.by)} since ${date(first.at)}${total > 1 ? ` and ${total - 1} more` : ""}`;
 
 const note = (row: ProblemRow): string =>
   [
-    ...(row.blocked ?? []).map(withNames),
-    ...(row.pendingClaims ? [`claim to acknowledge: ${waiting(row.pendingClaims)}`] : []),
+    ...(row.blocked ?? []).map((reason) => sentence(reason, "short")),
+    ...(row.pendingClaims ? [`claim to acknowledge: ${waiting(row.pendingClaims, day)}`] : []),
     ...(row.solutions ? [`${row.solutions} ${row.solutions === 1 ? "solution" : "solutions"}`] : []),
   ].join("; ");
 
@@ -81,14 +81,14 @@ export function renderDetail(problem: Omit<ProblemDetail, "rocket" | "repositori
   line(`${problem.title}${marks(problem)}`);
   fields([
     ["status", problem.unresolved ? `UNRESOLVED: ${problem.unresolved}` : problem.status],
-    ["blocked", problem.blocked?.map(withNames).join("; ")],
+    ["blocked", problem.blocked && sentence(problem.blocked.join("; "))],
     ["coordinate", problem.coordinate],
     ["rocket", problem.rocket],
     ["owner", person(problem.owner)],
     ["maintainers", problem.maintainers?.map(person)],
     ["editors", problem.editors?.map(person)],
     ["created", problem.createdAt && time(problem.createdAt)],
-    ["updated", problem.updatedAt && `${time(problem.updatedAt)} (${problem.revisions} revisions)`],
+    ["updated", problem.updatedAt && `${time(problem.updatedAt)}, ${problem.revisions} revisions`],
     ["repositories", problem.repositories?.map((repository) => repository.coordinate)],
     [
       "claimed by",
@@ -242,32 +242,27 @@ const history = readCommand("List every revision of a problem, newest first, and
   .option("--full", "Include each revision's description.")
   .example("Who changed what", "nostrocket problem history 3f2a91c0 --json")
   .action((options, ref) =>
-    withDaemon(
-      options,
-      async (rpc) =>
-        await print(
-          rpc,
-          options,
-          await rpc.call("problem.history", { ...readParams(options), ref, full: options.full }),
-          (result) => {
-            line(refLine(result.problem));
-            table(
-              ["revision", "at", "by", "status", "changed", ""],
-              result.revisions.map((revision) => [
-                short(revision.id, 8),
-                time(revision.at),
-                shortPerson(revision.by),
-                revision.status,
-                revision.changed?.join(", "),
-                revision.current ? "current" : revision.ignored ? "no authority: ignored" : "",
-              ]),
-            );
-            if (result.missing) {
-              line(`not found on any relay: ${result.missing.map((id) => short(id, 8)).join(", ")}`);
-            }
-          },
-        ),
-    )
+    withDaemon(options, async (rpc) =>
+      print(
+        rpc,
+        options,
+        await rpc.call("problem.history", { ...readParams(options), ref, full: options.full }),
+        (result) => {
+          line(refLine(result.problem));
+          table(
+            ["revision", "at", "by", "status", "changed", ""],
+            result.revisions.map((revision) => [
+              short(revision.id, 8),
+              day(revision.at),
+              shortPerson(revision.by),
+              revision.status,
+              revision.changed?.join(", "),
+              revision.current ? "current" : revision.ignored ? "no authority: ignored" : "",
+            ]),
+          );
+          if (result.missing) line(`not found on any relay: ${result.missing.map((id) => short(id, 8)).join(", ")}`);
+        },
+      ))
   );
 
 const comments = readCommand("Show the discussion on a problem, newest first. Claims and solutions are not in it.")

@@ -1,6 +1,6 @@
 import { withDaemon } from "../context.ts";
-import { fields, short, show, table, time } from "../output.ts";
-import { isNamed, person, shortPerson, withNames } from "../people.ts";
+import { fields, sentence, short, show, table } from "../output.ts";
+import { isNamed, person, shortPerson } from "../people.ts";
 import type { Discovery, MyClaim, NextList, ProblemContext, ProjectMatch, WorkContext, WorkRow } from "../rpc/types.ts";
 import { parseSince } from "../watch-cursor.ts";
 import { renderDetail } from "./problem.ts";
@@ -9,6 +9,7 @@ import {
   checkoutHere,
   comment,
   COORDINATES_HELP,
+  day,
   footer,
   LIMIT_HELP,
   line,
@@ -36,7 +37,7 @@ function renderClaims(claims: MyClaim[]): void {
     claims.map((claim) => [
       nameOf(claim.problem),
       claim.winner ? `${claim.state} (held by ${shortPerson(claim.winner.by)})` : claim.state,
-      time(claim.expiresAt),
+      day(claim.expiresAt),
       claim.problem.title,
     ]),
   );
@@ -46,7 +47,7 @@ function renderMatch({ rocket, root, reason }: ProjectMatch): void {
   const by = rocket && isNamed(rocket.creator) ? `  by ${shortPerson(rocket.creator)}` : "";
   line(rocket ? `${rocket.name}  ${rocket.coordinate}${by}` : "(no rocket)");
   if (root) line(`  ${refLine(root)}`);
-  line(`  ${withNames(reason)}`);
+  line(`  ${sentence(reason)}`);
 }
 
 function renderDiscovery({ candidates, reason, next, ...counts }: Discovery): void {
@@ -94,7 +95,7 @@ function renderWork(row: WorkRow, context: WorkContext | undefined): void {
     say("you are", row.you?.roles?.join(", "));
     say("you may also", row.you?.allowed?.join(", "));
   }
-  for (const { note } of row.notes ?? []) say("note", withNames(note));
+  for (const { note } of row.notes ?? []) say("note", sentence(note));
 }
 
 function renderNext(list: NextList): void {
@@ -116,7 +117,7 @@ function renderNext(list: NextList): void {
     if (selected?.note) line(`careful: ${selected.note}`);
     line(`you may: ${you.allowed.join(", ") || "only read"}${you.roles ? ` (${you.roles.join(", ")})` : ""}`);
   }
-  for (const { note } of list.notes ?? []) line(`all: ${withNames(note)}`);
+  for (const { note } of list.notes ?? []) line(`all: ${sentence(note)}`);
   if (context || list.problems.some(({ rank }) => rank)) {
     for (const row of list.problems) {
       console.log("");
@@ -194,7 +195,7 @@ function renderContext(context: ProblemContext): void {
     renderMatch(context.here);
     console.log("");
   }
-  for (const { note } of context.notes ?? []) line(`note: ${withNames(note)}`);
+  for (const { note } of context.notes ?? []) line(`note: ${sentence(note)}`);
   fields([
     ["can start", context.startable ? "yes" : "no"],
     ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
@@ -218,11 +219,11 @@ function renderContext(context: ProblemContext): void {
     ],
     [
       "you may",
-      you.allowed.map((action) => you.notes?.[action] ? `${action} (${withNames(you.notes[action])})` : action),
+      you.allowed.map((action) => you.notes?.[action] ? sentence(`${action} (${you.notes[action]})`) : action),
     ],
     ["may set status", you.statuses],
   ]);
-  for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${withNames(reason)}`);
+  for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${sentence(reason)}`);
   relatedRockets(context.related);
   const sections = [
     [`Above it, nearest first${above.truncated ? ` (${above.items.length} of ${above.total})` : ""}`, above.items],

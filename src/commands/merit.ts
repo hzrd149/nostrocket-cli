@@ -1,7 +1,7 @@
 import { Command } from "@cliffy/command";
 import { withDaemon } from "../context.ts";
-import { fields, short, show, table, time } from "../output.ts";
-import { person, shortPerson, withNames } from "../people.ts";
+import { fields, sentence, short, show, table, time } from "../output.ts";
+import { person, shortPerson } from "../people.ts";
 import type { MeritShow } from "../rpc/types.ts";
 import * as write from "./merit-write.ts";
 import { MERIT_STATES } from "../rpc/types.ts";
@@ -38,7 +38,7 @@ function renderShow(request: MeritShow): void {
     ["problem", request.problem],
     ["about", request.about],
     ["solution", request.solutions.map((solution) => solution.value)],
-    ["caution", request.cautions?.map(withNames)],
+    ["caution", request.cautions?.map((text) => sentence(text))],
     ["for", tally && `${tally.ratify} of ${tally.total} votepower; needs more than half`],
     ["against", tally && `${tally.blackball} of ${tally.total} votepower; 2% blocks it`],
   ]);

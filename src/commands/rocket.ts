@@ -142,7 +142,7 @@ export const rocketCommand = new Command()
           await show(rpc, options, await rpc.call("rocket.history", params), (result) => {
             table(
               ["state", "at", "merits", "lots", "mission"],
-              result.states.map((it) => [short(it.id, 8), time(it.at), it.merits, it.lots, short(it.mission, 60)]),
+              result.states.map((it) => [short(it.id, 8), day(it.at), it.merits, it.lots, short(it.mission, 60)]),
             );
             if (result.missing) line(`older states are unknown: no relay has ${result.missing}`);
           });

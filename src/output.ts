@@ -1,6 +1,7 @@
 import { Table } from "@cliffy/table";
 import { globals } from "./context.ts";
-import { learnNames, withNames } from "./people.ts";
+import { type DateForm, formatDate, localDates } from "./dates.ts";
+import { learnNames, person, withNames } from "./people.ts";
 import { cleanLine, redact } from "./redact.ts";
 import type { RpcClient } from "./rpc/client.ts";
 import { CliError } from "./rpc/errors.ts";
@@ -65,11 +66,16 @@ export function short(id: string | undefined, length = 12): string {
   return id ? id.slice(0, length) : "";
 }
 
-/** Format a unix-seconds timestamp for humans. */
+/** Format a unix-seconds timestamp for humans; `day` in `commands/shared.ts` is the short form for tables. */
 export function time(seconds: number | undefined): string {
-  if (!seconds) return "";
-  return new Date(seconds * 1000).toISOString().replace("T", " ").replace(/\.\d+Z$/, "Z");
+  return formatDate(seconds);
 }
+
+/** Text that the daemon wrote, with local dates and with names. Dates go first, so that a name cannot pass for one. */
+export const sentence = (text: string, form?: DateForm): string => withNames(localDates(text, form));
+
+/** For `JSON.stringify` in text for people. */
+const named = (_key: string, value: unknown) => typeof value === "string" ? person(value) : value;
 
 /** Print an error (as JSON on stderr with `--json`) and return the exit code. `advice` is for one without a hint. */
 export function reportError(error: unknown, json: boolean, exit: number = EXIT.ERROR, advice?: string): number {
@@ -82,13 +88,13 @@ export function reportError(error: unknown, json: boolean, exit: number = EXIT.E
   if (json) {
     console.error(toJson({ error: { code, message, hint, details: e?.data } }));
   } else {
-    console.error(`error: ${cleanLine(withNames(message))}`);
-    if (hint) console.error(`hint: ${cleanLine(withNames(hint))}`);
+    console.error(`error: ${cleanLine(sentence(message))}`);
+    if (hint) console.error(`hint: ${cleanLine(sentence(hint))}`);
     // Candidates of an ambiguous reference, rockets with a similar name, or the relays of a failed publish.
     const { similar, relays } = (e?.data ?? {}) as { similar?: unknown; relays?: unknown };
     for (const details of Array.isArray(e?.data) ? [e.data] : [similar, relays]) {
       for (const item of Array.isArray(details) ? details : []) {
-        console.error(`  ${cleanLine(withNames(typeof item === "string" ? item : JSON.stringify(item)))}`);
+        console.error(`  ${cleanLine(typeof item === "string" ? item : JSON.stringify(item, named))}`);
       }
     }
   }

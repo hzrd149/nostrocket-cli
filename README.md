@@ -32,7 +32,7 @@ The daemon needs these permissions for its cache and settings, the relays, and t
 OS keychain. By default Deno does not install versions that are less than 24 hours old, so a new release may not be
 available this way until a day later.
 
-To upgrade, run the same command with `--force`, then `nostrocket daemon restart`. `nostrocket update` does nothing yet.
+To upgrade, run the same command with `--force`, then `nostrocket daemon restart`.
 
 **From a checkout**, as one executable that does not need Deno to run:
 
@@ -40,6 +40,16 @@ To upgrade, run the same command with `--force`, then `nostrocket daemon restart
 deno task compile
 cp .artifacts/nostrocket ~/.local/bin/   # or any other directory on your PATH
 ```
+
+**As an executable from [GitHub](https://github.com/hzrd149/nosrocket-cli/releases):** there is no release yet. Once there
+is one, this puts it in `~/.local/bin` after comparing its checksum:
+
+```sh
+curl -fsSL https://github.com/hzrd149/nosrocket-cli/releases/latest/download/install.sh | sh
+```
+
+`nostrocket update` then installs later releases over an executable, also one you compiled; `--check` only looks. Run
+`nostrocket daemon restart` afterwards.
 
 **With Nix**, from a checkout: `nix build` puts the program in `result/bin/`, and `nix run . -- status` runs it.
 

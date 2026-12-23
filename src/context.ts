@@ -1,5 +1,5 @@
-import { toJson } from "./output.ts";
-import { learnNames, npubsIn, withNames } from "./people.ts";
+import { sentence, toJson } from "./output.ts";
+import { learnNames, npubsIn } from "./people.ts";
 import { type Paths, profileDataDir, type ProjectUse, resolvePaths } from "./paths.ts";
 import type { RpcClient } from "./rpc/client.ts";
 import { connectDaemon } from "./rpc/connect.ts";
@@ -77,7 +77,7 @@ export async function withDaemon<T>(options: unknown, fn: (rpc: RpcClient) => Pr
   // Those that name somebody wait until it is known who that is.
   const about: string[] = [];
   const warn = (message: string) =>
-    console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(withNames(message))}`);
+    console.error(g.json ? toJson({ warning: message }) : `warning: ${cleanLine(sentence(message))}`);
   rpc.onWarning = (message) => void (!g.json && npubsIn(message).length ? about.push(message) : warn(message));
   const stale = await staleWarning(rpc);
   if (stale) rpc.onWarning(stale);
