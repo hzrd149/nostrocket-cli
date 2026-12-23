@@ -176,7 +176,12 @@ export interface ProblemList extends Listing {
 /** Rows of a tree, in reading order. They have a `summary` only when asked for. */
 export interface ProblemTree extends Listing {
   root: ProblemRef;
+  /** The rocket asked for, or else the one that speaks for the tree. */
   rocket?: string;
+  /** The rocket that speaks for the tree, when another one was asked for. */
+  governing?: string;
+  /** Other rockets about the problem at the top, one above it or one below it. */
+  related?: Listing & { items: RelatedRocket[] };
   /** Problems at or below the root by status, whatever the filters. */
   counts: Record<string, number>;
   problems: (ProblemRow & {
@@ -363,8 +368,74 @@ export interface RocketRow {
   merits: string;
 }
 
+/** With `--stats`. */
+export interface RocketStats {
+  /**
+   * `whole`: its problem is the top of a tree; `nested`: it is inside a larger one; `not-found`: no relay has it;
+   * `none`: the rocket names no problem.
+   */
+  tree: "whole" | "nested" | "not-found" | "none";
+  /** How many problems `next` finds in its tree. Absent when its problem was not found. */
+  startable?: number;
+  hasRepository: boolean;
+  /** Nobody with a say over the problem it is about vouches for it: it may be a stranger's. */
+  unvouched?: true;
+  /** Several rockets have an equal right to the tree. `startable` is counted without picking one. */
+  competes?: true;
+  /** Other rockets about the same problem, at most 10, vouched ones first. */
+  sharedTreeWith?: { coordinate: string; name: string; unvouched?: true }[];
+  /** How many there are, when that is more. */
+  sharedTreeTotal?: number;
+}
+
 export interface RocketList extends Listing {
-  rockets: RocketRow[];
+  rockets: (RocketRow & Partial<RocketStats>)[];
+}
+
+/**
+ * How a rocket relates to a problem. `governs`: it speaks for the tree; `competes`: it has as much right to as others;
+ * `same`: it is about this problem; `encloses`: about one above it; `nested`: about one below it; `none`.
+ */
+export type RocketRelation = "governs" | "competes" | "same" | "encloses" | "nested" | "none";
+
+export interface GoverningRocket extends Omit<RocketRow, "problem"> {
+  /** Why it is this one that speaks for the tree. */
+  why: string;
+}
+
+/** The rocket asked for. Asking gives it no authority, unless it is one of several with an equal right to the tree. */
+export interface SelectedRocket extends RocketRow {
+  relation: RocketRelation;
+  /** Whether the problem is in this rocket's tree. */
+  inTree: boolean;
+  /** Nobody with a say over the problem it is about vouches for it. */
+  unvouched?: true;
+  /** What to be careful about. */
+  note?: string;
+}
+
+/** Another rocket around the problem. Its repositories are not listed; ask for it with `--rocket` to see them. */
+export interface RelatedRocket {
+  coordinate: string;
+  name: string;
+  creator: string;
+  relation: RocketRelation;
+  /** ID of the problem it is about. */
+  problem?: string;
+  hasRepository?: true;
+  /** Nobody with a say over that problem (or over this one, when it is below) vouches for it. */
+  unvouched?: true;
+}
+
+/** Who says that a repository belongs to a problem. */
+export type RepositorySource =
+  | { source: "problem"; unverified?: true }
+  | { source: "ancestor"; id: string; unverified?: true }
+  | { source: "governing"; rocket: string }
+  | { source: "selected"; rocket: string; unvouched?: true };
+
+export interface SourcedRepository extends ReferenceDto {
+  from: RepositorySource[];
 }
 
 /**
@@ -385,10 +456,14 @@ export interface ProblemContext {
     unvouched?: ProblemRow[];
     closed: number;
   };
-  /** The rocket that speaks for the tree; \`rocket show\` has more. */
-  rocket?: Omit<RocketRow, "problem">;
-  /** Where the code is, from the problem, its ancestors and the rocket. */
-  repositories: string[];
+  /** The rocket that speaks for the tree; `rocket show` has more. */
+  rocket?: GoverningRocket;
+  /** The rocket asked for, whether or not it speaks for the tree. */
+  selected?: SelectedRocket;
+  /** Other rockets about this problem, one above it or one below it. */
+  related?: Listing & { items: RelatedRocket[] };
+  /** Where the code is, from the problem, its ancestors, the rocket that governs and the one asked for. */
+  repositories: SourcedRepository[];
   /** Claims waiting for a maintainer, in the order they win. */
   pendingClaims?: Listing & { items: ClaimDto[] };
   /** The newest ones first. */
@@ -409,6 +484,14 @@ export interface RocketShow extends RocketRow {
   problems?: Record<string, number>;
   /** Another rocket speaks for the tree, or several claim it. */
   notGoverning?: string;
+  /** The rocket that speaks for the tree its problem is in, when that is another one. */
+  governing?: GoverningRocket;
+  /** The top of that tree, when its problem is not it. */
+  within?: ProblemRef;
+  /** Nobody with a say over the problem it is about vouches for it. */
+  unvouched?: true;
+  /** Other rockets about its problem, one above it or one below it. */
+  related?: Listing & { items: RelatedRocket[] };
   editors?: string[];
   repositories?: ReferenceDto[];
   links?: { url: string; label: string }[];

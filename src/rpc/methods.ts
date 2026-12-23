@@ -106,7 +106,8 @@ export interface ProblemReadMethods {
 }
 
 export interface RocketReadMethods {
-  "rocket.list": { params: ListParams; result: RocketList };
+  /** `stats` adds what each rocket has to work on; `active` keeps those with something to start. */
+  "rocket.list": { params: ListParams & { stats?: boolean; active?: boolean }; result: RocketList };
   "rocket.show": { params: OneParams; result: RocketShow };
   "rocket.history": { params: OneParams; result: RocketHistory };
   "rocket.merits": { params: OneParams & { limit?: number }; result: RocketMerits };

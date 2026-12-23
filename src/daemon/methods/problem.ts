@@ -18,7 +18,7 @@ import {
   walkTree,
 } from "../../protocol/mod.ts";
 import { CliError } from "../../rpc/errors.ts";
-import type { CommentDto, MyClaim, ProblemList, ProblemRow, RocketRow, ScopeParams } from "../../rpc/types.ts";
+import type { CommentDto, MyClaim, ProblemList, ProblemRow, ScopeParams } from "../../rpc/types.ts";
 import {
   commentDto,
   isMine,
@@ -32,13 +32,13 @@ import {
   problemRow,
   reviews,
   revisionDto,
-  rocketRow,
   solutionDto,
   standing,
   startable,
   statusOf,
 } from "../dto.ts";
 import type { Handlers } from "../main.ts";
+import { indexRockets, problemRepositories, problemRockets } from "../ownership.ts";
 import { parseKey, Reader, requireIdentity, type Scope } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
 import type { Snapshot } from "../view.ts";
@@ -186,10 +186,13 @@ export function problemHandlers(session: SessionAccess): Handlers {
       const { items, ...counts } = page(rows, limit);
       const node = snapshot.state.problems.get(top)!;
       const loose = node.isRoot ? detached(snapshot.state, top) : [];
-      const speaks = rocket?.coordinate ?? node.authority.rocket;
+      const { governing, related } = problemRockets(snapshot, node, indexRockets(snapshot), rocket);
+      const speaks = rocket?.coordinate ?? governing?.coordinate;
       return {
         root: problemRef(snapshot, top),
         ...(speaks ? { rocket: speaks } : {}),
+        ...(governing && governing.coordinate !== speaks ? { governing: governing.coordinate } : {}),
+        ...(related ? { related } : {}),
         ...counts,
         counts: Object.fromEntries(
           Object.entries(statusCounts(snapshot.state, top)).filter(([, count]) => count > 0),
@@ -316,7 +319,7 @@ export function problemHandlers(session: SessionAccess): Handlers {
 
     "problem.context": async (params, ctx) => {
       const reader = await Reader.open(session.feed, params, ctx);
-      if (params.rocket) await reader.scope({ rocket: params.rocket });
+      const asked = params.rocket ? (await reader.scope({ rocket: params.rocket })).rocket : undefined;
       const node = await reader.problem(params.ref);
       const { snapshot, now } = reader;
       const { state, actions } = snapshot;
@@ -327,8 +330,12 @@ export function problemHandlers(session: SessionAccess): Handlers {
           const { rocket: _rocket, root: _root, summary: _summary, ...row } = problemRow(snapshot, child, now);
           return row;
         });
-      const rocket = node.authority.rocket ? state.rockets.get(node.authority.rocket) : undefined;
-      if (rocket) session.feed.warnUnread(rocket, ctx);
+      const rockets = problemRockets(snapshot, node, indexRockets(snapshot), asked);
+      const { governing, selected, related } = rockets;
+      for (const coordinate of new Set([governing?.coordinate, selected?.coordinate])) {
+        const rocket = coordinate && state.rockets.get(coordinate);
+        if (rocket) session.feed.warnUnread(rocket, ctx);
+      }
       const known = threadIds(actions.get(node.coordinate));
       const talk = page(comments(node, actions).reverse(), CONTEXT_COMMENTS);
       const proposed = page(solutions(node, actions), CONTEXT_SOLUTIONS);
@@ -343,12 +350,9 @@ export function problemHandlers(session: SessionAccess): Handlers {
       const near = page(above, CONTEXT_ANCESTORS);
       const top = above.slice(CONTEXT_ANCESTORS).filter((item) => item.coordinate === node.root);
       if (near.items.length + top.length === above.length) delete near.truncated;
-      // It is about the top of the tree, which is among the ancestors.
-      const about = ({ problem: _problem, ...row }: RocketRow) => row;
       const shownAbove = new Set(above.map((item) => item.problemId));
       const lost = parents?.filter(({ id }) => !shownAbove.has(id)) ?? [];
       const uncut = blocking.length <= CONTEXT_CHILDREN && unvouched.length <= CONTEXT_CHILDREN;
-      const repositories = [node, ...above].flatMap((item) => item.head?.repositories ?? []);
       return {
         problem: { ...problem, ...(lost.length ? { parents: lost } : {}) },
         startable: startable(snapshot, node, now, me()),
@@ -366,10 +370,10 @@ export function problemHandlers(session: SessionAccess): Handlers {
           ...(unvouched.length ? { unvouched: rows(unvouched) } : {}),
           closed: node.children.length - blocking.length - unvouched.length,
         },
-        ...(rocket ? { rocket: about(rocketRow(rocket)) } : {}),
-        repositories: [
-          ...new Set([...repositories, ...(rocket?.repositories ?? [])].map((repository) => repository.coordinate)),
-        ],
+        ...(governing ? { rocket: governing } : {}),
+        ...(selected ? { selected } : {}),
+        ...(related ? { related } : {}),
+        repositories: problemRepositories(snapshot, node, rockets),
         ...pendingDto(snapshot, node, now, CONTEXT_CLAIMS),
         solutions: { ...rest(proposed), items: proposed.items.map((solution) => solutionDto(solution, params.full)) },
         comments: {

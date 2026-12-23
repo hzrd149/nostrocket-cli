@@ -1,10 +1,18 @@
 /** Options and rendering the read commands have in common. */
 import { Command, ValidationError } from "@cliffy/command";
 import { project } from "../context.ts";
-import { short, time } from "../output.ts";
+import { short, shortNpub, time } from "../output.ts";
 import { cleanLine, cleanText } from "../redact.ts";
 import { toCliError } from "../rpc/errors.ts";
-import type { CommentDto, Listing, ProblemRef, ProblemRow, ReadOptions, SolutionDto } from "../rpc/types.ts";
+import type {
+  CommentDto,
+  Listing,
+  ProblemRef,
+  ProblemRow,
+  ReadOptions,
+  RelatedRocket,
+  SolutionDto,
+} from "../rpc/types.ts";
 
 /** A command that reads: every one can force a refresh or stay off the network. */
 export function readCommand(description: string) {
@@ -82,6 +90,34 @@ export const marks = (row: ProblemRow): string =>
 export const refLine = (ref: ProblemRef): string => `${short(ref.id, 8)}  ${ref.status.padEnd(10)}  ${ref.title}`;
 
 export const rocketName = (coordinate: string | undefined): string => coordinate?.split(":").slice(2).join(":") ?? "";
+
+const RELATIONS: Record<RelatedRocket["relation"], string> = {
+  governs: "speaks for the tree",
+  competes: "has an equal right to the tree",
+  same: "about this same problem",
+  encloses: "about a problem above it",
+  nested: "about a problem below it",
+  none: "not about this tree",
+};
+/** How a rocket relates to a problem, in words. */
+export const relationText = ({ relation, problem }: Pick<RelatedRocket, "relation" | "problem">): string =>
+  RELATIONS[relation] +
+  (problem && (relation === "encloses" || relation === "nested") ? ` (${short(problem, 8)})` : "");
+
+export const UNVOUCHED = "[UNVOUCHED]";
+
+/** The other rockets around a problem. Strangers' ones are marked, because anybody can publish one. */
+export function relatedRockets(related: (Listing & { items: RelatedRocket[] }) | undefined): void {
+  if (!related) return;
+  console.log(`\nOther rockets around it${related.truncated ? ` (${related.items.length} of ${related.total})` : ""}:`);
+  for (const rocket of related.items) {
+    line(
+      `  ${rocket.name}${rocket.unvouched ? ` ${UNVOUCHED}` : ""}  by ${shortNpub(rocket.creator)}  ${
+        relationText(rocket)
+      }${rocket.hasRepository ? "; has code" : ""}`,
+    );
+  }
+}
 
 /** An indented block of someone else's text. */
 export function block(text: string, indent = "  "): void {

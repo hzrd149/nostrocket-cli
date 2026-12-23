@@ -3,6 +3,7 @@ import { CliError } from "../../rpc/errors.ts";
 import { MERIT_STATES } from "../../rpc/types.ts";
 import { meritRow, npub, oneLine, page, problemRef, references, rocketRow, tallyOf, totalVotepower } from "../dto.ts";
 import type { Handlers } from "../main.ts";
+import { indexRockets, isVouched, problemRockets, rocketStats, startableCounter } from "../ownership.ts";
 import { Reader, requireIdentity } from "../resolve.ts";
 import type { SessionAccess } from "../session.ts";
 import { checkLimit } from "./problem.ts";
@@ -16,11 +17,19 @@ export function rocketHandlers(session: SessionAccess): Handlers {
   return {
     "rocket.list": async (params, ctx) => {
       const limit = checkLimit(params.limit, LIMIT);
-      const { snapshot } = await Reader.open(session.feed, params, ctx);
+      const { snapshot, now } = await Reader.open(session.feed, params, ctx);
+      const startable = startableCounter(snapshot, now);
+      const active = (rocket: Rocket) => rocket.problem !== undefined && !!startable(rocket.problem.coordinate);
       const alive = [...snapshot.state.rockets.values()].filter((it) => !snapshot.deletedRockets.has(it.coordinate))
+        .filter((it) => !params.active || active(it))
         .sort((a, b) => b.createdAt - a.createdAt || (a.coordinate < b.coordinate ? -1 : 1));
       const { items, ...counts } = page(alive, limit);
-      return { ...counts, rockets: items.map(rocketRow) };
+      if (!params.stats) return { ...counts, rockets: items.map(rocketRow) };
+      const index = indexRockets(snapshot);
+      return {
+        ...counts,
+        rockets: items.map((it) => ({ ...rocketRow(it), ...rocketStats(snapshot, it, index, startable) })),
+      };
     },
 
     "rocket.show": async (params, ctx) => {
@@ -31,7 +40,9 @@ export function rocketHandlers(session: SessionAccess): Handlers {
       const { state } = snapshot;
       const root = rocket.problem?.coordinate;
       const node = root === undefined ? undefined : state.problems.get(root);
-      const { rocket: governing, competing = [] } = (root && state.authorities.get(root)) || {};
+      const { competing = [] } = (root && state.authorities.get(root)) || {};
+      const { governing, related } = node ? problemRockets(snapshot, node, indexRockets(snapshot), rocket) : {};
+      const speaks = governing?.coordinate === rocket.coordinate;
       return {
         ...rocketRow(rocket),
         ...(params.full && rocket.mission ? { mission: rocket.mission } : {}),
@@ -48,15 +59,19 @@ export function rocketHandlers(session: SessionAccess): Handlers {
             ),
           }
           : {}),
-        ...(root && !rocket.carrier && governing !== rocket.coordinate
+        ...(root && !rocket.carrier && !speaks
           ? {
             notGoverning: competing.includes(rocket.coordinate)
               ? `${competing.length} rockets claim this tree equally; pass --rocket to pick one`
               : governing
-              ? `${governing} speaks for this tree`
+              ? `${governing.coordinate} speaks for this tree`
               : "its creator has no authority over this tree",
           }
           : {}),
+        ...(governing && !speaks ? { governing } : {}),
+        ...(node?.root && !node.isRoot ? { within: problemRef(snapshot, node.root) } : {}),
+        ...(root && !isVouched(state, root, rocket) ? { unvouched: true as const } : {}),
+        ...(related ? { related } : {}),
         ...(rocket.editors.length ? { editors: rocket.editors.map(npub) } : {}),
         ...(rocket.repositories.length ? { repositories: references(rocket.repositories) } : {}),
         ...(rocket.links.length ? { links: rocket.links } : {}),

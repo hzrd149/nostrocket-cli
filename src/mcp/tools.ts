@@ -172,7 +172,7 @@ const TOOLS: Tool[] = [
   tool({
     name: "get_problem",
     description:
-      "All you need to start on a problem: text, ancestors, children, rocket, repositories, claim, the latest " +
+      "All you need to start on a problem: text, ancestors, children, rockets, repositories, claim, the latest " +
       "solutions and comments (problem_log has the rest), and what you may do (`you`).",
     methods: ["problem.context"],
     input: { problem, rocket, full, refresh },
@@ -220,17 +220,18 @@ const TOOLS: Tool[] = [
       rocket,
       view: z.enum(["summary", "history", "holders", "products", "auctions", "addresses"])
         .describe("Default summary, which without a rocket lists all").optional(),
+      active: z.boolean().describe("List those with startable problems, and how many").optional(),
       everywhere,
       limit: limit(20),
       full,
       refresh,
     },
     run: (input, ctx) => {
-      const { view = "summary", limit = 20, full, refresh } = input;
+      const { view = "summary", limit = 20, full, refresh, active } = input;
       const list = { limit, refresh };
       if (view === "summary") {
         return input.rocket === undefined
-          ? ctx.call("rocket.list", list)
+          ? ctx.call("rocket.list", { ...list, active, stats: active })
           : ctx.call("rocket.show", { ref: input.rocket, full, refresh });
       }
       const rocket = defaultRocket(input, ctx);

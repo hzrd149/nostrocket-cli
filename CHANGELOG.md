@@ -4,6 +4,9 @@
 
 - Add the `nostrocket` command for reading Nostrocket problems, rockets and merits from Nostr relays.
 - Add commands to create, revise, claim, solve and discuss problems, to request and vote on merits, and to publish rockets, products, auctions and addresses.
+- `context --rocket` shows the rocket you asked for beside the one that governs the tree, and says who names each repository.
+- `rocket list --stats` shows how many problems of each rocket can be started, whether it has code and who shares its tree; `--active` keeps those with work.
+- `context`, `rocket show` and `problem tree` name the other rockets around a problem and mark those nobody vouches for.
 - Every command that publishes takes `--dry-run`, which shows the unsigned event and its relays.
 - Add `nostrocket mcp`, an MCP server for AI agents that only reads unless started with `--allow-writes`.
 - Add `nostrocket skill install` and `skill print` for a bundled agent skill that explains how to use the command.

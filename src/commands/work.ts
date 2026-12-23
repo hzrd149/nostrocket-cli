@@ -1,6 +1,6 @@
 import { withDaemon } from "../context.ts";
 import { fields, output, short, table, time } from "../output.ts";
-import type { MyClaim, NextList, ProblemContext } from "../rpc/types.ts";
+import type { MyClaim, NextList, ProblemContext, RepositorySource } from "../rpc/types.ts";
 import { renderDetail } from "./problem.ts";
 import {
   ALL_HELP,
@@ -12,10 +12,13 @@ import {
   readCommand,
   readParams,
   refLine,
+  relatedRockets,
+  relationText,
   ROCKET_HELP,
   rocketName,
   ROOT_HELP,
   scopeParams,
+  UNVOUCHED,
   whole,
 } from "./shared.ts";
 
@@ -74,19 +77,45 @@ export const nextCommand = readCommand(
     })
   );
 
+/** Who names a repository. */
+function sourceText(from: RepositorySource): string {
+  const doubt = "unverified" in from ? " [UNVERIFIED]" : "unvouched" in from ? ` ${UNVOUCHED}` : "";
+  switch (from.source) {
+    case "problem":
+      return `this problem${doubt}`;
+    case "ancestor":
+      return `${short(from.id, 8)} above it${doubt}`;
+    default:
+      return `rocket ${rocketName(from.rocket)}${doubt}`;
+  }
+}
+
 function renderContext(context: ProblemContext): void {
-  const { problem, rocket, you, ancestors: above } = context;
+  const { problem, rocket, selected, you, ancestors: above } = context;
   renderDetail(problem);
   console.log("");
   fields([
     ["can start", context.startable ? "yes" : "no"],
-    ["code", context.repositories],
-    ["rocket", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""}`],
+    ["governed by", rocket && `${rocket.name}${rocket.mission ? `: ${rocket.mission}` : ""} (${rocket.why})`],
+    [
+      "you asked for",
+      selected && selected.relation !== "governs"
+        ? `${selected.name}${selected.unvouched ? ` ${UNVOUCHED}` : ""}${
+          selected.mission ? `: ${selected.mission}` : ""
+        } (${relationText(selected)})`
+        : undefined,
+    ],
+    ["careful", selected?.note],
+    ...context.repositories.map(({ coordinate, from }): [string, string] => [
+      "code",
+      `${coordinate} (from ${from.map(sourceText).join(", ")})`,
+    ]),
     ["you", you.key ? `${you.key}${you.roles.length ? ` (${you.roles.join(", ")})` : ""}` : "no signer; read only"],
     ["you may", you.allowed.map((action) => you.notes?.[action] ? `${action} (${you.notes[action]})` : action)],
     ["may set status", you.statuses],
   ]);
   for (const { actions, reason } of you.denied) line(`you may not ${actions.join(", ")}: ${reason}`);
+  relatedRockets(context.related);
   const sections = [
     [`Above it, nearest first${above.truncated ? ` (${above.items.length} of ${above.total})` : ""}`, above.items],
     ["Open children", context.children.open],
@@ -122,7 +151,10 @@ export const contextCommand = readCommand(
 )
   .arguments("<problem:string>")
   .option("--full", "Do not cut long text.")
-  .option("--rocket <rocket:string>", "Which rocket speaks for the tree, when several claim it.")
+  .option(
+    "--rocket <rocket:string>",
+    "The rocket you work for: adds its code, and picks it when several claim the tree.",
+  )
   .example("Before starting work", "nostrocket context 3f2a91c0 --json")
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {

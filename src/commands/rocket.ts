@@ -2,9 +2,20 @@ import { Command } from "@cliffy/command";
 import { project, withDaemon } from "../context.ts";
 import { fields, output, short, shortNpub, table, time } from "../output.ts";
 import { CliError } from "../rpc/errors.ts";
-import type { RocketShow } from "../rpc/types.ts";
+import type { RocketList, RocketShow } from "../rpc/types.ts";
 import * as write from "./rocket-write.ts";
-import { day, footer, LIMIT_HELP, line, readCommand, readParams, whole } from "./shared.ts";
+import {
+  day,
+  footer,
+  LIMIT_HELP,
+  line,
+  readCommand,
+  readParams,
+  relatedRockets,
+  rocketName,
+  UNVOUCHED,
+  whole,
+} from "./shared.ts";
 
 /** The rocket named on the command line, else the project file's. */
 function rocketRef(options: unknown, ref: string | undefined): string {
@@ -23,6 +34,12 @@ function renderShow(rocket: RocketShow): void {
     ["updated", time(rocket.updatedAt)],
     ["problem", rocket.problem && `${rocket.problem} ${rocket.problemTitle ?? ""}`],
     ["problems", rocket.problems && Object.entries(rocket.problems).map(([status, count]) => `${count} ${status}`)],
+    ["within", rocket.within && `${rocket.within.id} ${rocket.within.title}`],
+    [
+      "governed by",
+      rocket.governing && `${rocket.governing.name}, ${rocket.governing.coordinate}: ${rocket.governing.why}`,
+    ],
+    ["unvouched", rocket.unvouched && "nobody with a say over its problem stands behind it"],
     ["authority", rocket.notGoverning && `NOT GOVERNING ITS TREE: ${rocket.notGoverning}`],
     ["editors", rocket.editors],
     ["repositories", rocket.repositories?.map((repository) => repository.coordinate)],
@@ -32,6 +49,23 @@ function renderShow(rocket: RocketShow): void {
     ["merit requests", rocket.meritRequests],
     ["products", rocket.products],
   ]);
+  relatedRockets(rocket.related);
+}
+
+function renderStats(list: RocketList): void {
+  table(
+    ["name", "creator", "can start", "code", "tree", "part of", "shares its tree with"],
+    list.rockets.map((it) => [
+      `${it.name}${it.unvouched ? ` ${UNVOUCHED}` : ""}`,
+      shortNpub(it.creator),
+      it.startable ?? "?",
+      it.hasRepository ? "yes" : "no",
+      `${it.tree}${it.competes ? ", contested" : ""}`,
+      rocketName(it.carrier),
+      (it.sharedTreeWith ?? []).map(({ name, unvouched }) => `${name}${unvouched ? ` ${UNVOUCHED}` : ""}`).join(", ") +
+      (it.sharedTreeTotal ? ` and ${it.sharedTreeTotal - it.sharedTreeWith!.length} more` : ""),
+    ]),
+  );
 }
 
 /** `nostrocket rocket …`. */
@@ -47,19 +81,30 @@ export const rocketCommand = new Command()
     "list",
     readCommand("List every rocket, most recently updated first.")
       .option("--limit <count:integer>", LIMIT_HELP(50), whole)
+      .option("--stats", "Add what each has to work on: problems to start, code, and who shares its tree.")
+      .option("--active", "Only rockets with a problem that can be started now.")
       .example("As JSON", "nostrocket rocket list --json")
+      .example("Which projects have work", "nostrocket rocket list --active --stats --json")
       .action((options) =>
         withDaemon(options, async (rpc) =>
           output(
             options,
-            await rpc.call("rocket.list", { ...readParams(options), limit: options.limit }),
+            await rpc.call("rocket.list", {
+              ...readParams(options),
+              limit: options.limit,
+              stats: options.stats,
+              active: options.active,
+            }),
             (list) => {
-              table(
-                ["name", "creator", "updated", "merits", "mission"],
-                list.rockets.map((
-                  it,
-                ) => [it.name, shortNpub(it.creator), day(it.updatedAt), it.merits, short(it.mission, 70)]),
-              );
+              if (options.stats) renderStats(list);
+              else {
+                table(
+                  ["name", "creator", "updated", "merits", "mission"],
+                  list.rockets.map((
+                    it,
+                  ) => [it.name, shortNpub(it.creator), day(it.updatedAt), it.merits, short(it.mission, 70)]),
+                );
+              }
               footer(list.rockets.length, list);
             },
           ))

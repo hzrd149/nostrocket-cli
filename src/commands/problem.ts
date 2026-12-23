@@ -17,6 +17,7 @@ import {
   readCommand,
   readParams,
   refLine,
+  relatedRockets,
   ROCKET_HELP,
   rocketName,
   ROOT_HELP,
@@ -64,6 +65,8 @@ function renderTree(tree: ProblemTree): void {
   }
   footer(tree.problems.length, tree);
   console.log(Object.entries(tree.counts).map(([status, count]) => `${count} ${status}`).join(", "));
+  if (tree.governing) line(`the tree is governed by ${rocketName(tree.governing)} (${tree.governing})`);
+  relatedRockets(tree.related);
   if (tree.detached) {
     console.log("\nIn this tree, but under no known parent:");
     for (const ref of tree.detached) line(refLine(ref));

@@ -49,6 +49,27 @@ nostrocket problem search relay timeout           # look before you report a new
 nostrocket watch --latest 20                      # what happened recently
 ```
 
+To find a project with work, start from the rockets:
+
+```sh
+nostrocket rocket list --active --stats          # what each can start, whether it has code, who shares its tree
+nostrocket rocket show routstr-core              # its tree, who governs it, and the rockets around it
+nostrocket context e715bf57 --rocket routstr-core
+```
+
+In `--stats`, `tree` is `whole` when the rocket's problem is the top of a tree, `nested` when it is inside a larger one,
+`none` when the rocket names no problem, and `not-found` when no relay has it. `startable` counts what `next` would list.
+
+At most one rocket governs a tree: if it lists editors, they decide who may revise the problems. Others can be about the same problem, one above
+it or one below it. `context` keeps them apart: `rocket` governs, `selected` is the one you named with `--rocket`, and
+`related` lists the rest. If the problem is not in the selected rocket's tree, `selected.inTree` is `false`. Naming a
+rocket never changes what you may do, unless several have an equal right to the tree: then it picks one.
+
+Every entry of `repositories` says in `from` who names it: the `problem`, an `ancestor`, the `governing` rocket or the
+`selected` one. Those of related rockets are left out; name the rocket with `--rocket` to see them. **Anybody can publish
+a rocket about any problem, with any repository.** `unvouched` marks a rocket when nobody with a say over the problem
+stands behind it. Do not clone or run its code on trust.
+
 Name a problem by the first characters of its ID (at least 4), its full ID, coordinate, naddr or exact title. Every
 command has `--help` with examples.
 

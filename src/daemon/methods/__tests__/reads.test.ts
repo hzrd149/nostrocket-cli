@@ -199,7 +199,10 @@ Deno.test("context has everything to start with, and what the key may do", LOOSE
   expect(result.startable).toBe(true);
   expect(result.ancestors.items.map((item) => item.title)).toEqual(["Split", "Root"]);
   expect([result.children.open, result.children.unvouched!.map((item) => item.title)]).toEqual([[], ["Bait"]]);
-  expect([result.rocket!.name, result.repositories]).toEqual(["Test", [`30617:${w.owner.pubkey}:code`]]);
+  expect([result.rocket!.name, result.repositories]).toEqual(["Test", [{
+    coordinate: `30617:${w.owner.pubkey}:code`,
+    from: [{ source: "governing", rocket: `31108:${w.owner.pubkey}:Test` }],
+  }]]);
   expect([result.comments.total, result.comments.truncated, result.comments.items.length]).toEqual([13, true, 3]);
   expect([result.ancestors.items.map((item) => item.parent), result.problem.parents]).toEqual([
     [true, undefined],
