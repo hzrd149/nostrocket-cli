@@ -62,6 +62,7 @@ MCP server   ─┘
 | `src/protocol/` | Pure functions: events in, data or unsigned templates out. The clock comes in as a parameter |
 | `src/secrets/` | Where the signer is stored |
 | `src/testing/` | The in-process relay, throwaway keys, homes, and the checker of commands in texts. Not published |
+| `src/release.ts`, `install.sh` | The releases on GitHub: names of their files, download, replacing the executable |
 | `skills/`, `docs/cli.md` | What agents and people read |
 
 If you wonder who may do something, or which revision is the current one, the answer belongs in `src/protocol/`, and the
@@ -168,5 +169,24 @@ needs when it runs must be added in `flake.nix`, and to `publish.include` in `de
 - One subject per commit. Start with a verb and say what it does, as in "Add the nostrocket Deno CLI". Explain the reason
   below if it is not obvious.
 - Commit no keys, `.nostrocket.local.json` or build outputs.
-- The version is in `deno.json` only. It is changed by hand when releasing, when `Unreleased` becomes that version's
-  section.
+- The version is in `deno.json` only. It is changed by hand when releasing.
+
+## Release
+
+There has been no release yet. The binaries are made by
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which runs when a version tag reaches
+[GitHub](https://github.com/hzrd149/nosrocket-cli). `origin` may be a `nostr://` remote, so check where you push.
+
+1. Set `version` in `deno.json`. In `CHANGELOG.md`, rename `## Unreleased` to `## <version>`; it becomes the release
+   notes. In the README and the user guide, remove what says that there is no release.
+2. Commit, run `deno task release:check` and `nix flake check`, push `master` to GitHub, and wait for CI to pass. The
+   release workflow does not repeat the tests.
+3. Tag that commit `v<version>` and push the tag to GitHub.
+4. The workflow refuses a tag that differs from `deno.json` or has no section in the changelog. It builds and smoke
+   tests all four systems, and only then creates the release, so there is never one with files missing. It does not
+   replace a release that exists: fix the problem and release a new version.
+5. Check it with an older executable: `nostrocket update --check`, then `nostrocket update`.
+
+The workflow does not publish to JSR. Only plain versions such as `0.2.0` can be released. The names of the files are in
+`src/release.ts`; the workflow and `install.sh` repeat them, and `src/__tests__/release.test.ts` compares the three.
+Installed versions look for these names, so do not change them.

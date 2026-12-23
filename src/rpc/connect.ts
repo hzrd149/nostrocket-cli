@@ -14,6 +14,12 @@ export const DAEMON_PERMISSIONS: string[] = [
   "--allow-run",
 ];
 
+/**
+ * Read once at the start: after `nostrocket update` replaced the file, Linux names it "… (deleted)" to a process that
+ * still runs the old one, such as an MCP server, which could then start no daemon.
+ */
+const EXECUTABLE = Deno.execPath();
+
 /** Options for {@link connectDaemon}. */
 export interface ConnectOptions {
   /** Spawn a background daemon when none is listening (default true). */
@@ -140,7 +146,7 @@ export async function spawnDaemon(paths: Paths, options: ConnectOptions = {}): P
   const env: Record<string, string> = {};
   if (options.debug) env.DEBUG = debugPattern(options.debug);
   const child = new Deno.Command("sh", {
-    args: ["-c", LAUNCHER, "nostrocket-daemon", paths.log, Deno.execPath(), ...args],
+    args: ["-c", LAUNCHER, "nostrocket-daemon", paths.log, EXECUTABLE, ...args],
     cwd,
     env,
     stdin: "null",

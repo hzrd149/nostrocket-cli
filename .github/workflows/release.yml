@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag, the version and the changelog agree
+        run: |
+          version=$(jq -r .version deno.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          grep -qxF "## $version" CHANGELOG.md
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, os: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+          - { runner: macos-15-intel, os: darwin, arch: x64 }
+          - { runner: macos-15, os: darwin, arch: arm64 }
+    name: build (${{ matrix.os }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      # `nostrocket update` and install.sh look for these names; src/__tests__/release.test.ts compares them.
+      ASSET: nostrocket-${{ matrix.os }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - run: deno install --frozen --entrypoint main.ts
+      - run: deno task compile
+      - run: mv .artifacts/nostrocket ".artifacts/$ASSET"
+      - name: Smoke test standalone command and daemon
+        run: sh scripts/smoke-daemon.sh "$PWD/.artifacts/$ASSET" "$(jq -r .version deno.json)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ASSET }}
+          path: .artifacts/${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create the release with its executables and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '/^## /{ found = $2 == version; next } found' CHANGELOG.md > notes.md
+          cd assets
+          sha256sum nostrocket-* | tee SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 4
+          cd ..
+          cp install.sh assets/
+          # Stays a draft until every file is uploaded, so `nostrocket update` never finds half a release.
+          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
