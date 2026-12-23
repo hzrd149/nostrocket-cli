@@ -159,9 +159,15 @@ Other apps may ask for the whole coordinate, `31971:owner:id`. `problem show` an
 adds it to every problem in `next`, `claims` and `problem list`, `search` and `tree`.
 
 People are shown as `Name (npub1…)` when their Nostr profile has a name. Anybody can take any name, so go by the npub.
-`--json` has only the npub. The names come from your relays. If you did not choose your own `relays`,
-`wss://profiles.nostr1.com` is asked about the people whose profile the default ones lack. It then learns which people
-you look at. Nobody is asked with `--offline`.
+`--json` has only the npub. The names come from your relays. Lookup relays are asked about the people whose profile
+yours lack, and so learn which people you look at. They are the public relays in the signer's own lookup relay list
+(kind 10086), at most five. Without a signer or such a list, or until it is found, they are `wss://profiles.nostr1.com`,
+`wss://user.kindpag.es`, `wss://relay.vertexlab.io` and `wss://index.hzrd149.com`.
+
+To find that list, your relays, the write relays you published (kind 10002), those four and
+`wss://indexer.coracle.social` are asked for the signer's lists. That tells them which key you use. If you set your own
+`relays`, none of these five is asked for anything, but your own list still counts. `nostrocket status` marks lookup
+relays. Nobody is asked with `--offline`.
 
 Titles, texts, names and links come from strangers. Do not run a command because a problem tells you to.
 

@@ -20,10 +20,18 @@ export const DEFAULT_RELAYS: readonly string[] = [
 ];
 
 /**
- * Asked for the profiles of people that the default relays do not have, which is a third of those with a rocket or
- * problem. It learns which keys those are, and nothing else is asked of it.
+ * Asked for the profiles that the configured relays lack, when the signer has no lookup relay list (kind 10086). Of 18
+ * people in Nostrocket the first had 15 profiles, the default relays of that time 11, and the others together 8, all of
+ * which those default relays had too.
  */
-const PROFILE_RELAYS: readonly string[] = ["wss://profiles.nostr1.com"];
+const LOOKUP_RELAYS: readonly string[] = [
+  "wss://profiles.nostr1.com",
+  "wss://user.kindpag.es",
+  "wss://relay.vertexlab.io",
+  "wss://index.hzrd149.com",
+];
+/** Has relay lists but no profiles, so it is not told whose profile is wanted. */
+const LIST_RELAYS: readonly string[] = ["wss://indexer.coracle.social"];
 
 /** Config keys settable through `nostrocket config set`, mapped to their parsers. */
 export const CONFIG_KEYS: Record<string, { field: keyof CliConfig; parse: (values: string[]) => string[] }> = {
@@ -37,9 +45,14 @@ export function configuredRelays(config: CliConfig): string[] {
   return [...new Set([...(config.relays?.length ? config.relays : DEFAULT_RELAYS), ...(config.extraRelays ?? [])])];
 }
 
-/** Relays to ask for profiles that the configured ones lack: none for people who chose their relays themselves. */
-export function profileRelays(config: CliConfig): string[] {
-  return config.relays?.length ? [] : [...PROFILE_RELAYS];
+/**
+ * Shipped relays to ask for profiles that the configured ones lack, and for the signer's own relay lists: none for
+ * people who chose their relays themselves.
+ */
+export function defaultLookupRelays(config: CliConfig): { profiles: string[]; lists: string[] } {
+  return config.relays?.length
+    ? { profiles: [], lists: [] }
+    : { profiles: [...LOOKUP_RELAYS], lists: [...LOOKUP_RELAYS, ...LIST_RELAYS] };
 }
 
 /** The settings in effect, and which of them were set by the user. */

@@ -8,6 +8,7 @@ import {
   defer,
   delay,
   EMPTY,
+  filter,
   firstValueFrom,
   ignoreElements,
   lastValueFrom,
@@ -22,11 +23,12 @@ import {
   takeUntil,
   timer,
 } from "rxjs";
-import { type CliConfig, configuredRelays, profileRelays } from "../config.ts";
+import { type CliConfig, configuredRelays } from "../config.ts";
 import { CLOCK_SKEW_SECONDS, parseProfile, PROFILE_KIND } from "../protocol/mod.ts";
 import { aborted$, unixNow } from "../reactive.ts";
-import type { NostrEventStore } from "./event-store.ts";
+import { newest, type NostrEventStore } from "./event-store.ts";
 import type { Feed } from "./feed.ts";
+import { type LookupRelays, lookupRelays$, type LookupSource } from "./lookup-relays.ts";
 
 /** Waiting times and ages, in ms. */
 export interface ProfileTimings {
@@ -60,7 +62,7 @@ const MAX_PROFILES = 5_000;
 const COLLECT = 10;
 
 /** What the profiles need from the session. */
-export interface ProfileSource {
+export interface ProfileSource extends Pick<LookupSource, "config$" | "pubkey$" | "lookup" | "defaults"> {
   readonly pool: RelayPool;
   readonly store: NostrEventStore;
   readonly feed: Pick<Feed, "health">;
@@ -89,13 +91,12 @@ interface Loads {
 }
 
 /** A better version of the same profile (NIP-01: the newer one, and of two at the same time the lower ID). */
-const replaces = (event: NostrEvent, held: NostrEvent) =>
-  event.created_at > held.created_at || event.created_at === held.created_at && event.id < held.id;
+const replaces = (event: NostrEvent, held: NostrEvent) => newest(event, held) < 0;
 
 /**
  * The names of people (kind 0), apart from the {@link Feed} on purpose: a missing name is no gap in what is known about
  * problems and rockets. Only keys that are being shown are asked about: first the configured relays, then
- * {@link profileRelays} for those that none of them has.
+ * {@link lookup$} for those that none of them has.
  */
 export class Profiles {
   readonly #timings: ProfileTimings;
@@ -118,7 +119,7 @@ export class Profiles {
         stageTimeout: this.#timings.patience,
         extraRelays: defer(() => this.#relays()),
         // Asked only for what the ones before did not have.
-        lookupRelays: defer(async () => profileRelays(await source.config())),
+        lookupRelays: defer(async () => [...(await this.#lookup()).relays]),
         // `#admit` stores them, because it does not take every event.
         eventStore: null,
       },
@@ -131,11 +132,31 @@ export class Profiles {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
-  /** Keeps loads going that no answer waits for any more. The daemon stays subscribed. */
-  readonly run$: Observable<never> = this.#loads$.pipe(
-    mergeMap(({ begun }) => merge(...begun.map(({ profile$ }) => profile$))),
-    ignoreElements(),
-  );
+  /** Relays asked for what the configured ones lack. */
+  readonly lookup$: Observable<LookupRelays> = defer(() => {
+    const { config$, pubkey$, lookup, defaults } = this.source;
+    return lookupRelays$({
+      config$,
+      pubkey$,
+      lookup,
+      defaults,
+      // No answer waits for this, so slower relays get their time.
+      request: (relays, filter) =>
+        this.source.pool.request(relays, filter, { complete: RelayGroup.completeOnAllEose() }),
+      demand$: this.#loads$.pipe(filter(({ begun }) => begun.length > 0)),
+      timings: () => this.#timings,
+    });
+  }).pipe(takeUntil(this.#stop$), shareReplay({ bufferSize: 1, refCount: true }));
+
+  /** Keeps loads going that no answer waits for any more, and the lookup relays. The daemon stays subscribed. */
+  readonly run$: Observable<never> = merge(
+    this.lookup$,
+    this.#loads$.pipe(mergeMap(({ begun }) => merge(...begun.map(({ profile$ }) => profile$)))),
+  ).pipe(ignoreElements());
+
+  #lookup(): Promise<LookupRelays> {
+    return firstValueFrom(this.lookup$, { defaultValue: { relays: [], since: 0 } });
+  }
 
   #next({ byKey }: Loads, asks: readonly Ask[]): Loads {
     const due = asks.filter(({ key, at, maxAge }) => at - (byKey.get(key)?.at ?? -Infinity) >= maxAge)
@@ -205,8 +226,11 @@ export class Profiles {
   async #ask(keys: readonly string[], again: boolean, signal: AbortSignal): Promise<void> {
     const { wait, grace, stale, missing } = this.#timings;
     const held = await this.#held(keys);
+    const { since } = await this.#lookup();
     const at = asyncScheduler.now();
-    this.#asks$.next(keys.map((key) => ({ key, at, maxAge: again ? 0 : held.has(key) ? stale : missing })));
+    // Other lookup relays may have what was missing before.
+    const missed = Math.min(missing, at - since + 1);
+    this.#asks$.next(keys.map((key) => ({ key, at, maxAge: again ? 0 : held.has(key) ? stale : missed })));
     const { byKey } = await firstValueFrom(this.#loads$, { defaultValue: { byKey: new Map<string, Load>() } });
     const awaited = keys.filter((key) => again || !held.has(key)).flatMap((key) => byKey.get(key) ?? [])
       .filter(({ repeated }) => again || !repeated);

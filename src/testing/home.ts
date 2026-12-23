@@ -4,7 +4,7 @@ import type { Lookup } from "../daemon/hints.ts";
 import type { ProfileTimings } from "../daemon/profiles.ts";
 import type { RelayHealth } from "../daemon/relay-feed.ts";
 import type { HandlerContext } from "../daemon/server.ts";
-import { saveConfig } from "../config.ts";
+import { type defaultLookupRelays, saveConfig } from "../config.ts";
 import { type Paths, resolvePaths } from "../paths.ts";
 import type { MethodName, Params, Result } from "../rpc/methods.ts";
 import type { WatchEvent } from "../rpc/types.ts";
@@ -34,21 +34,24 @@ export class TestHome implements AsyncDisposable {
     private readonly feed: FeedOptions,
     private readonly lookup?: Lookup,
     private readonly profiles?: Partial<ProfileTimings>,
+    private readonly defaults?: typeof defaultLookupRelays,
   ) {}
 
   /** `relays` become the configured ones; `127.0.0.1` is allowed for hints so tests can use them. */
   static async create(
     relays: { url: string }[],
-    { key = "", feed = {}, lookup, profiles }: {
+    { key = "", feed = {}, lookup, profiles, defaults }: {
       key?: string;
       feed?: FeedOptions;
       lookup?: Lookup;
       profiles?: Partial<ProfileTimings>;
+      /** Default lookup relays. The real ones are never asked, because `relays` is set. */
+      defaults?: typeof defaultLookupRelays;
     } = {},
   ): Promise<TestHome> {
     const paths = resolvePaths(await Deno.makeTempDir());
     await saveConfig(paths, { relays: relays.map((relay) => relay.url), allowHosts: ["127.0.0.1"] });
-    return new TestHome(paths, key, feed, lookup, profiles);
+    return new TestHome(paths, key, feed, lookup, profiles, defaults);
   }
 
   get session(): Session {
@@ -57,6 +60,7 @@ export class TestHome implements AsyncDisposable {
         key: this.key,
         lookup: this.lookup,
         profiles: this.profiles,
+        defaults: this.defaults,
         signers: new SignerStore(this.paths, undefined, "off"),
         feed: { ...this.feed, timings: { ...FAST, ...this.feed.timings } },
       });

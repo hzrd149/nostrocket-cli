@@ -52,8 +52,12 @@ export const statusCommand = new Command()
     await withDaemon(options, async (rpc) => show(rpc, options, await rpc.call("daemon.status", {}), renderStatus));
   });
 
-function relayNote({ state, error, connected, hint }: DaemonStatus["relays"][number]): string {
-  const notes = [error ? `${state}: ${error}` : state ?? (connected ? "connected" : ""), hint ? "hint" : ""];
+function relayNote({ state, error, connected, hint, lookup }: DaemonStatus["relays"][number]): string {
+  const notes = [
+    error ? `${state}: ${error}` : state ?? (connected ? "connected" : ""),
+    hint ? "hint" : "",
+    lookup ? "profile lookup" : "",
+  ];
   const shown = notes.filter(Boolean).join(", ");
   return shown ? ` (${shown})` : "";
 }

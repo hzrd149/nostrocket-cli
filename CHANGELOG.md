@@ -4,6 +4,7 @@
 
 - Use `relay.ditto.pub` instead of `bignot.es` as a default relay.
 - Run or build the CLI from a checkout with the `nostrocket` Deno permission set.
+- Look up people's names on the lookup relays you published (kind 10086), or on more default ones if you have none.
 
 ## 0.1.0
 

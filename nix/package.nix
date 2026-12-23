@@ -13,7 +13,7 @@ let
     entrypoint = "main.ts";
     # Refresh when deno.lock or the imports reachable from main.ts change: set it to lib.fakeHash,
     # build, and copy the "got:" hash.
-    denoDepsHash = "sha256-u+PxoGBnvjh6wxS+N/m0HBmz6Miw9pk9x8/qU1SPIQ4=";
+    denoDepsHash = "sha256-uHdhhk2qaJ92JBMCJXGAnP2xJqyaij8zi5eXuAKHkdk=";
 
     # The daemon is started as a plain `deno run main.ts`, without the wrapper's flags, so the vendored
     # dependencies have to be found through deno.json as well. "manual" uses node_modules as it is; "auto"

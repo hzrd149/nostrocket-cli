@@ -8,6 +8,7 @@ import {
   distinctUntilChanged,
   filter,
   finalize,
+  firstValueFrom,
   from,
   map,
   merge,
@@ -22,7 +23,7 @@ import {
   takeUntil,
   timer,
 } from "rxjs";
-import { type CliConfig, configuredRelays, loadConfig, saveConfig } from "../config.ts";
+import { type CliConfig, configuredRelays, defaultLookupRelays, loadConfig, saveConfig } from "../config.ts";
 import type { Paths } from "../paths.ts";
 import { Queue } from "../reactive.ts";
 import { redact } from "../redact.ts";
@@ -132,6 +133,8 @@ export interface SessionOptions {
   /** Shorter waits and smaller limits for reads. */
   feed?: ConstructorParameters<typeof Feed>[1];
   profiles?: Partial<ProfileTimings>;
+  /** Replaces the lookup relays shipped with the CLI. */
+  defaults?: typeof defaultLookupRelays;
 }
 
 interface ActiveSigner {
@@ -215,6 +218,7 @@ const holding = ({ active }: SignerState): Observable<never> =>
  */
 export class Session implements DaemonSession, SessionControl {
   readonly lookup?: Lookup;
+  readonly defaults?: typeof defaultLookupRelays;
   readonly wake$ = new Subject<void>();
   readonly pool: RelayPool = createPool(this.wake$);
   readonly feed: Feed;
@@ -242,6 +246,7 @@ export class Session implements DaemonSession, SessionControl {
     this.#connectTimeout = options.connectTimeout ?? CONNECT_TIMEOUT;
     this.#signers = options.signers ?? new SignerStore(paths);
     this.lookup = options.lookup;
+    this.defaults = options.defaults;
     this.feed = new Feed(this, options.feed);
     this.profiles = new Profiles(this, options.profiles);
   }
@@ -262,6 +267,7 @@ export class Session implements DaemonSession, SessionControl {
     merge(
       this.#signer$,
       this.feed.health$,
+      this.profiles.lookup$,
       // A config file that cannot be read is reported by the commands that need it.
       this.config$.pipe(retry({ delay: () => timer(RECOVER) })),
     ).pipe(auditTime(100), startWith(undefined))
@@ -302,10 +308,15 @@ export class Session implements DaemonSession, SessionControl {
 
   async status(): Promise<SessionStatus> {
     const connected = new Map([...this.pool.relays.values()].map((relay) => [trimSlash(relay.url), relay.connected]));
-    const configured = await this.relays().catch(() => []);
+    const configured = (await this.relays().catch(() => [])).map(trimSlash);
+    const lookup = (await firstValueFrom(this.profiles.lookup$, { defaultValue: { relays: [] } })).relays.map(
+      trimSlash,
+    );
+    // Those that were only asked for the signer's list may still be connected.
+    const asked = new Set([...lookup, ...defaultLookupRelays({}).lists.filter((url) => !configured.includes(url))]);
     const health = await this.feed.health().catch(() => undefined);
     const feeds = new Map([...health?.values() ?? []].map((relay) => [trimSlash(relay.url), relay]));
-    const urls = new Set([...configured.map(trimSlash), ...connected.keys()]);
+    const urls = new Set([...configured, ...connected.keys(), ...lookup]);
     const relays = [...urls].map((url) => {
       const { state, error, hint, unfollowed } = feeds.get(url) ?? {};
       const unlive = unfollowed?.find((refusal) => refusal !== undefined);
@@ -315,6 +326,7 @@ export class Session implements DaemonSession, SessionControl {
         ...(state ? { state } : {}),
         ...(state === "failed" ? { error } : unlive ? { error: `refuses live updates: ${unlive}` } : {}),
         ...(hint ? { hint } : {}),
+        ...(asked.has(url) ? { lookup: true as const } : {}),
       };
     });
     try {

@@ -173,7 +173,7 @@ class CacheDatabase extends NativeSqliteEventDatabase {
 }
 
 /** Newest first; ties are ordered by ID, lowest first (NIP-01). */
-const newest = (a: NostrEvent, b: NostrEvent) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1);
+export const newest = (a: NostrEvent, b: NostrEvent) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1);
 
 /** Files SQLite keeps beside a database. */
 const BESIDE = ["-wal", "-shm"];

@@ -39,6 +39,8 @@ export interface RelayStatusDto {
   error?: string;
   /** Not configured, but named by a rocket or problem. */
   hint?: true;
+  /** Asked for profiles that the configured relays lack, or for the signer's own relay lists. */
+  lookup?: true;
 }
 
 /** Options every read takes. */

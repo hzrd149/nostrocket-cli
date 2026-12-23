@@ -1,6 +1,5 @@
 import { expect } from "@std/expect";
 import { npubEncode } from "applesauce-core/helpers/pointers";
-import { profileRelays } from "../../config.ts";
 import { problemEvent, profileEvent, type TestKey, testKey } from "../../testing/events.ts";
 import { eventually, LOOSE, TestHome } from "../../testing/home.ts";
 import { TestRelay } from "../../testing/relay.ts";
@@ -125,10 +124,4 @@ Deno.test("bad keys are left out", LOOSE, async () => {
   expect((await home.call("profile.names", { keys })).result).toEqual({ names: {} });
   await expect(home.call("profile.names", {} as { keys: string[] })).rejects.toThrow("list of npubs");
   expect(relay.requests).toEqual([]);
-});
-
-Deno.test("only who uses the default relays has a profile relay asked too", () => {
-  expect(profileRelays({}).length).toBe(1);
-  expect(profileRelays({ extraRelays: ["wss://a.example"] }).length).toBe(1);
-  expect(profileRelays({ relays: ["wss://a.example"] })).toEqual([]);
 });
