@@ -208,9 +208,11 @@ function renderContext(context: ProblemContext): void {
     ],
     ["careful", selected?.note],
     ["no project", context.unselected],
-    ...context.repositories.map(({ coordinate, from }): [string, string] => [
-      "code",
-      `${coordinate} (from ${from.map(sourceText).join(", ")})`,
+    ...context.repositories.flatMap(({ coordinate, from, web, clone, relays }): [string, unknown][] => [
+      ["code", `${coordinate} (from ${from.map(sourceText).join(", ")})`],
+      ["browse", web],
+      ["clone", clone],
+      ["patch/PR relays", relays],
     ]),
     ["you", you.key ? `${you.key}${you.roles.length ? ` (${you.roles.join(", ")})` : ""}` : "no signer; read only"],
     [

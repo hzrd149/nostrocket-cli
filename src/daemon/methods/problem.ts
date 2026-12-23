@@ -1,3 +1,4 @@
+import { repositoryDestinations } from "../../repository.ts";
 import {
   actionable,
   ancestors,
@@ -416,7 +417,10 @@ export function problemHandlers(session: SessionAccess): ReadHandlers {
         ...(selected ? { selected } : {}),
         ...unselected,
         ...(related ? { related } : {}),
-        repositories,
+        repositories: repositories.map((repository) => {
+          const announcement = snapshot.repositories.get(repository.coordinate);
+          return announcement ? { ...repository, ...repositoryDestinations(announcement) } : repository;
+        }),
         ...pendingDto(snapshot, node, now, CONTEXT_CLAIMS),
         solutions: { ...rest(proposed), items: proposed.items.map((solution) => solutionDto(solution, params.full)) },
         comments: {

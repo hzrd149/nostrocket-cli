@@ -397,7 +397,7 @@ Deno.test("an outsider's matching rocket is as doubtful in context --here as in 
   expect([result.here, list.here!.creatorLink]).toEqual([list.here, "announcer"]);
   expect(result.selected).toMatchObject({ name: "Fake", unvouched: true, inTree: true, setBy: "git remotes" });
   expect(result.selected!.note).toBe(list.context!.selected!.note);
-  expect(result.repositories).toEqual(list.context!.repositories);
+  expect(result.repositories.map(({ coordinate, from }) => ({ coordinate, from }))).toEqual(list.context!.repositories);
   expect(result.repositories.find((it) => it.coordinate === code)!.from).toEqual([
     { source: "selected", rocket: `31108:${w.stranger.pubkey}:Fake`, unvouched: true },
   ]);

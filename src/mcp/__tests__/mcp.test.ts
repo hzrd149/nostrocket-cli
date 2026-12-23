@@ -129,6 +129,38 @@ Deno.test("tools/list: only reads by default, small, strict, and nothing about s
   expect([...reader.errors, ...writer.errors]).toEqual([]);
 });
 
+Deno.test("get_problem keeps repository evidence when only some announcements are available", LOOSE, async () => {
+  await using world = await setUp();
+  const { owner, relay } = world;
+  const code = `30617:${owner.pubkey}:code`;
+  const missing = `30617:${owner.pubkey}:missing`;
+  relay.add(problemEvent(owner, {
+    id: "cccc3".padEnd(64, "0"),
+    title: "New project",
+    tags: [["a", code, "", "repository"], ["a", missing, "", "repository"]],
+  }));
+  relay.add(owner.sign({
+    kind: 30617,
+    tags: [
+      ["d", "code"],
+      ["web", "https://example.com/code", "file:///tmp/code"],
+      ["clone", "git@github.com:owner/code.git", "ext::command"],
+      ["relays", "wss://example.com/patches", "wss://127.0.0.1"],
+    ],
+  }));
+  const { call } = await world.connect();
+  expect((await call("get_problem", { problem: "cccc3" })).data.repositories).toEqual([
+    {
+      coordinate: code,
+      from: [{ source: "problem" }],
+      web: ["https://example.com/code"],
+      clone: ["git@github.com:owner/code.git"],
+      relays: ["wss://example.com/patches"],
+    },
+    { coordinate: missing, from: [{ source: "problem" }] },
+  ]);
+});
+
 Deno.test("reads give what the CLI gives, and errors keep code, hint and details", LOOSE, async () => {
   await using world = await setUp();
   const { cli, env } = world;

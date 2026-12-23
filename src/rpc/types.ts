@@ -633,6 +633,10 @@ export type RepositorySource =
 
 export interface SourcedRepository extends ReferenceDto {
   from: RepositorySource[];
+  /** Public browse URLs, clone addresses and patch/PR relays from its NIP-34 announcement, when held. */
+  web?: string[];
+  clone?: string[];
+  relays?: string[];
 }
 
 /**

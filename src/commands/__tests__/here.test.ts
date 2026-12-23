@@ -26,7 +26,15 @@ Deno.test("from an unfamiliar checkout to a problem, with nothing said about the
   const rocket = (name: string, repository: string) =>
     rocketEvent(owner, { name, problem: top, tags: [["repo", `30617:${coder.pubkey}:${repository}`]] });
   const announce = (name: string) =>
-    coder.sign({ kind: 30617, tags: [["d", name], ["clone", `https://github.com/owner/${name}`]] });
+    coder.sign({
+      kind: 30617,
+      tags: [
+        ["d", name],
+        ["clone", `https://github.com/owner/${name}`, `https://user:${SECRET}@git.example.com/${name}`],
+        ["web", `https://browse.example.com/${name}`, `https://browse.example.com/${name}?token=${SECRET}`],
+        ["relays", "wss://patches.example.com", `wss://patches.example.com/\x1b[31m${SECRET}`],
+      ],
+    });
   await using relay = TestRelay.start({
     events: [
       problemEvent(owner, { id: "aaaa".padEnd(64, "0"), title: "Top", status: "children" }),
@@ -67,7 +75,18 @@ Deno.test("from an unfamiliar checkout to a problem, with nothing said about the
     // The second call keeps the match, without a project file.
     const second = JSON.parse((await run(one, "context", problems[0].id, "--here", "--json")).out);
     expect([second.here, second.selected.setBy]).toEqual([here, "git remotes"]);
-    expect((await run(one, "context", "bbbb", "--here")).out).toContain("nothing proven ties the two");
+    expect(second.repositories).toEqual([{
+      coordinate: `30617:${coder.pubkey}:code`,
+      from: [{ source: "governing", rocket: `31108:${owner.pubkey}:One` }],
+      web: ["https://browse.example.com/code"],
+      clone: ["https://github.com/owner/code"],
+      relays: ["wss://patches.example.com"],
+    }]);
+    const human = (await run(one, "context", "bbbb", "--here")).out;
+    expect(human).toContain("nothing proven ties the two");
+    expect(human).toMatch(/browse:\s+https:\/\/browse\.example\.com\/code/);
+    expect(human).toMatch(/clone:\s+https:\/\/github\.com\/owner\/code/);
+    expect(human).toMatch(/patch\/PR relays:\s+wss:\/\/patches\.example\.com/);
     for (const cwd of [several, none]) {
       const { code, out } = await run(cwd, "context", "bbbb", "--here", "--json");
       expect([code, JSON.parse(out).selected, JSON.parse(out).unselected]).toEqual([0, undefined, expect.any(String)]);

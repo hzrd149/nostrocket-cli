@@ -13,6 +13,8 @@ export interface RepositoryAnnouncement {
   clone: string[];
   /** Pages to browse it, as published. */
   web: string[];
+  /** Relays for patches and pull requests, distinct from relay hints on references. */
+  relays: string[];
   /** Keys it names as maintainers. Only its author says so. */
   maintainers: string[];
 }
@@ -31,6 +33,7 @@ export function parseRepository(event: NostrEvent): RepositoryAnnouncement | und
     createdAt: event.created_at,
     clone: values("clone"),
     web: values("web"),
+    relays: values("relays"),
     maintainers: values("maintainers").filter(isHex64),
   };
 }

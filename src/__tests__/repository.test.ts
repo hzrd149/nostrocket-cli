@@ -1,7 +1,30 @@
 import { expect } from "@std/expect";
 import { naddrEncode, npubEncode, nsecEncode } from "applesauce-core/helpers/pointers";
-import { repositoryCoordinate, repositoryLocation } from "../repository.ts";
+import { repositoryCoordinate, repositoryDestinations, repositoryLocation } from "../repository.ts";
+import { parseRepository } from "../protocol/repository.ts";
 import { testKey } from "../testing/events.ts";
+
+Deno.test("only usable public destinations are shown verbatim, once and in announcement order", () => {
+  const owner = testKey();
+  const nostr = `nostr://${npubEncode(owner.pubkey)}`;
+  const clone = ["git@code.example.org:owner/Code.git", "ssh://git@code.example.org:2222/Code", `${nostr}/Code`];
+  const announcement = parseRepository(owner.sign({
+    kind: 30617,
+    tags: [
+      ["d", "Code"],
+      ["clone", ...clone, `${nostr}/localhost/Code`, "ssh://git:secret@code.example.org/Code"],
+      ["clone", ...clone, "file:///tmp/Code", "git@private.local:Code"],
+      ["web", "https://code.example.org/Code", "https://code.example.org/Code#credential"],
+      ["web", "javascript:alert(1)", "https://code.example.org/\u202eCode"],
+      ["relays", "wss://relay.example.org", "https://relay.example.org", "wss://secret@relay.example.org"],
+    ],
+  }))!;
+  expect(repositoryDestinations(announcement)).toEqual({
+    web: ["https://code.example.org/Code"],
+    clone,
+    relays: ["wss://relay.example.org"],
+  });
+});
 
 Deno.test("addresses of one repository are the same location, whatever the transport", () => {
   const same = (location: string, addresses: string[]) => {

@@ -1,6 +1,8 @@
-/** Git addresses in one form, so that different ways to write the same repository compare as equal. Pure. */
+/** Git addresses for checkout matching and public destinations for display. Pure. */
 import { decodePointer } from "applesauce-core/helpers/pointers";
-import { isPublicHost } from "./network.ts";
+import { allowsRelay, isPublicHost } from "./network.ts";
+import type { RepositoryAnnouncement } from "./protocol/repository.ts";
+import { redact } from "./redact.ts";
 
 /** Schemes git fetches with, and their default ports. */
 const PORTS: Record<string, number> = {
@@ -16,6 +18,40 @@ const PORTS: Record<string, number> = {
 const CASELESS = ["github.com", "gitlab.com", "codeberg.org"];
 
 const MAX_LENGTH = 1_000;
+
+/** Unlike checkout matching, a displayed destination must be safe to expose in its original spelling. */
+export function repositoryDestinations(announcement: RepositoryAnnouncement) {
+  const safe = (addresses: string[], accepts: (address: string) => boolean) =>
+    [...new Set(addresses)].filter((address) =>
+      address.length <= MAX_LENGTH && /^[\w.:/@%~+[\]-]+$/.test(address) &&
+      redact(address) === address && accepts(address)
+    );
+  const publicWeb = (address: string) => {
+    const url = URL.parse(address);
+    return /^https?:\/\/[^/]/i.test(address) && !address.includes("@") && !!url &&
+      isPublicHost(url.hostname.replace(/\.$/, ""));
+  };
+  const cloneAddress = (address: string) => {
+    if (/^nostr:\/\//i.test(address)) {
+      const match = /^nostr:\/\/(?:npub1|naddr1)[a-z0-9]+(?:\/(?:([\w.-]+)\/)?[\w.~-]+)?$/i.exec(address);
+      return !!match && (!match[1] || allowsRelay(`wss://${match[1]}`)) && !!repositoryCoordinate(address);
+    }
+    if (!repositoryLocation(address)) return false;
+    if (publicWeb(address)) return true;
+    if (/^(?:git@)?[\w.][\w.-]*:(?!:|\/\/)[\w./~%-]+$/.test(address)) return true;
+    const url = URL.parse(address);
+    return /^(?:ssh|git\+ssh|ssh\+git|git):\/\/[^/]/i.test(address) && !!url &&
+      (!url.username || url.username === "git") && !url.password && !url.pathname.includes("@");
+  };
+  const web = safe(announcement.web, publicWeb);
+  const clone = safe(announcement.clone, cloneAddress);
+  const relays = safe(announcement.relays, (address) => /^wss:\/\/[^/]/i.test(address) && allowsRelay(address));
+  return {
+    ...(web.length ? { web } : {}),
+    ...(clone.length ? { clone } : {}),
+    ...(relays.length ? { relays } : {}),
+  };
+}
 
 /**
  * `host/path` of a git address, whatever the scheme, or `host:port/path` when the port is not the scheme's own. Without
