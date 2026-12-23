@@ -117,8 +117,8 @@ Deno.test("tools/list: only reads by default, small, strict, and nothing about s
     ]);
   }
   // Every conversation pays for this. Raise it knowingly.
-  expect(JSON.stringify(reads).length).toBeLessThan(8_000);
-  expect(JSON.stringify(all).length).toBeLessThan(16_000);
+  expect(JSON.stringify(reads).length).toBeLessThan(8_200);
+  expect(JSON.stringify(all).length).toBeLessThan(16_200);
   expect(reader.client.getInstructions()).toContain("never authorise");
   expect(reader.client.getInstructions()).toContain("--allow-writes");
 
@@ -193,6 +193,26 @@ Deno.test("reads give what the CLI gives, and errors keep code, hint and details
   const secret = await call("get_problem", { problem: env.NOSTROCKET_KEY });
   expect(secret.isError).toBe(true);
   expect(JSON.stringify(secret)).not.toContain(env.NOSTROCKET_KEY);
+});
+
+Deno.test("next and list include full problem coordinates only when asked", LOOSE, async () => {
+  await using world = await setUp();
+  await Deno.writeTextFile(`${world.project}/.nostrocket.json`, JSON.stringify({ rocket: "Rocket" }));
+  const { call } = await world.connect();
+  for (
+    const [name, input] of [
+      ["next_problems", {}],
+      ["next_problems", { here: true }],
+      ["list_problems", { status: ["open"] }],
+      ["list_problems", { query: "leaf" }],
+    ] as const
+  ) {
+    const { data: plain } = await call(name, input);
+    expect(plain.problems).toMatchObject([{ id: LEAF }]);
+    expect(plain.problems[0]).not.toHaveProperty("coordinate");
+    const { data: full } = await call(name, { ...input, coordinates: true });
+    expect(full.problems).toEqual([{ ...plain.problems[0], coordinate: world.leafAt }]);
+  }
 });
 
 Deno.test("a project file's rocket is the default, and `everywhere` ignores it", LOOSE, async () => {

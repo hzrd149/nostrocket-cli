@@ -84,6 +84,7 @@ const refresh = z.boolean().describe("Ask relays again").optional();
 const full = z.boolean().describe("Do not cut long text").optional();
 const limit = (fallback: number) => z.int().min(0).describe(`Default ${fallback}; 0 for all`).optional();
 const summaries = z.boolean().describe("Add each problem's summary").optional();
+const coordinates = z.boolean().describe("Add each problem's full coordinate (31971:owner:id)").optional();
 const status = z.array(z.enum([...PROBLEM_STATUSES, "unresolved"])).optional();
 const dry_run = z.boolean().describe("Only return the unsigned event").optional();
 const expect = z.string().describe("Revision ID you read; CONFLICT if no longer current").optional();
@@ -139,13 +140,23 @@ const TOOLS: Tool[] = [
       has_repo: z.boolean().describe("Only those whose code is known").optional(),
       updated_since: z.string().describe("Revised since: 30d ago or an ISO date").optional(),
       context: z.boolean().describe("Add rank, ancestors, code, your rights, what to know").optional(),
+      coordinates,
       limit: limit(10),
       refresh,
     },
     run: async (input, ctx) => {
-      const { here, search, has_repo: hasRepo, updated_since: since, context, limit, refresh } = input;
+      const { here, search, has_repo: hasRepo, updated_since: since, context, coordinates, limit, refresh } = input;
       const updatedSince = since === undefined ? undefined : parseSince(since);
-      const params = { search, hasRepo, updatedSince, explain: context, withContext: context, limit, refresh };
+      const params = {
+        search,
+        hasRepo,
+        updatedSince,
+        explain: context,
+        withContext: context,
+        coordinates,
+        limit,
+        refresh,
+      };
       if (!here) return ctx.call("problem.next", { ...scope(input, ctx), ...params });
       if (input.rocket !== undefined || input.everywhere) {
         throw new CliError("BAD_REQUEST", "Give here, or rocket or everywhere, not both");
@@ -168,11 +179,12 @@ const TOOLS: Tool[] = [
       root,
       everywhere,
       limit: limit(20),
+      coordinates,
       refresh,
     },
     run: (input, ctx) => {
-      const { query, status, parent, mine, review, limit = 20, refresh } = input;
-      const params = { ...scope(input, ctx), status, mine, review, limit, refresh };
+      const { query, status, parent, mine, review, coordinates, limit = 20, refresh } = input;
+      const params = { ...scope(input, ctx), status, mine, review, coordinates, limit, refresh };
       if (query === undefined) return ctx.call("problem.list", { ...params, parent });
       if (parent !== undefined) throw new CliError("BAD_REQUEST", "Give query or parent, not both", "Use root.");
       return ctx.call("problem.search", { ...params, query });
