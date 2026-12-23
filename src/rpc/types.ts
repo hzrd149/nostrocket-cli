@@ -591,7 +591,9 @@ export type RepositorySource =
   | { source: "problem"; unverified?: true }
   | { source: "ancestor"; id: string; unverified?: true }
   | { source: "governing"; rocket: string }
-  | { source: "selected"; rocket: string; unvouched?: true };
+  | { source: "selected"; rocket: string; unvouched?: true }
+  /** A vouched rocket about the problem or one above it, when none of those was asked for. */
+  | { source: "related"; rocket: string };
 
 export interface SourcedRepository extends ReferenceDto {
   from: RepositorySource[];

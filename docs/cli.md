@@ -101,7 +101,8 @@ Without `--rocket`, `context` selects the rocket of the project file (see [Setti
 A problem outside its tree is shown all the same. If the file's rocket is not known, `unselected` says so.
 
 Every entry of `repositories` says in `from` who names it: the `problem`, an `ancestor`, the `governing` rocket or the
-`selected` one. Those of related rockets are left out; name the rocket with `--rocket` to see them. **Anybody can publish
+`selected` one. If you did not select another part of the project, vouched rockets about the problem or one above it count too, as
+`related`. The code of `unvouched` rockets is left out unless you select one with `--rocket`. **Anybody can publish
 a rocket about any problem, with any repository.** `unvouched` marks a rocket when nobody with a say over the problem
 stands behind it. Do not clone or run its code on trust.
 

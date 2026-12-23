@@ -4,7 +4,7 @@
  * here changes it.
  *
  * Anybody can publish a rocket about somebody else's problem, naming any repository, and people clone what is listed.
- * So every repository says who names it, and those of rockets that neither govern nor were asked for are left out.
+ * So every repository says who names it, and those of rockets that nobody vouches for are left out unless asked for.
  */
 import {
   actionable,
@@ -195,12 +195,13 @@ export function problemRockets(
 
 /**
  * Where a problem's code is, and who says so: the problem, those above it, the governing rocket and the one asked for,
- * unless the problem is not in its tree. Related rockets give nothing. Each kind of source is named once, the nearest.
+ * unless the problem is not in its tree. Where no part of the tree was asked for, also the vouched rockets about this
+ * problem or one above it: a project often keeps its code there. Each kind of source is named once, the nearest.
  */
 function problemRepositories(
   { state }: Snapshot,
   node: ProblemNode,
-  { governing, selected }: Pick<ProblemRockets, "governing" | "selected">,
+  { governing, selected, related }: ProblemRockets,
 ): SourcedRepository[] {
   const found = new Map<string, SourcedRepository>();
   const add = (repositories: Rocket["repositories"] | undefined, from: RepositorySource) => {
@@ -225,6 +226,11 @@ function problemRepositories(
       rocket: selected.coordinate,
       ...(selected.unvouched ? { unvouched: true } : {}),
     });
+  } else {
+    for (const { coordinate, relation, unvouched } of related?.items ?? []) {
+      if (unvouched || (relation !== "same" && relation !== "encloses")) continue;
+      add(state.rockets.get(coordinate)?.repositories, { source: "related", rocket: coordinate });
+    }
   }
   return [...found.values()];
 }

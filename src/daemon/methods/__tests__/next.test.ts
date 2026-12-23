@@ -91,8 +91,8 @@ Deno.test("next: each filter alone, together, with a limit, and with nothing lef
   expect(titles(searched).sort()).toEqual(titles(found).sort());
   // Only the revision counts: Old relay has a comment from yesterday.
   expect(titles(await next({ rocket: "Main", updatedSince: NOW - 30 * DAY }))).toEqual(["Relay timeout"]);
-  // The code of a stranger's rocket, or of one around it that nobody asked for, is not the problem's.
-  expect(titles(await next({ rocket: "Main", hasRepo: true }))).toEqual(["Old relay"]);
+  // A vouched rocket around it says where the code is. A stranger's does not: it names some for the whole tree.
+  expect(titles(await next({ rocket: "Main", hasRepo: true }))).toEqual(["Relay timeout", "Old relay", "Solved"]);
   expect(titles(await next({ rocket: "Core", hasRepo: true }))).toEqual(["Relay timeout", "Solved"]);
   for (const rocket of ["Main", "Core", "Fake"]) {
     const kept = titles(await next({ rocket, hasRepo: true }));
@@ -109,7 +109,7 @@ Deno.test("next: each filter alone, together, with a limit, and with nothing lef
     .toEqual(["Relay timeout"]);
   const cut = await next({ root: "aaaa1", search: "relay", limit: 1 });
   expect([titles(cut), cut.total, cut.truncated, cut.filteredOut]).toEqual([["Relay timeout"], 3, true, 2]);
-  const none = await next({ rocket: "Main", hasRepo: true, search: "timeout", explain: true, withContext: true });
+  const none = await next({ rocket: "Main", hasRepo: true, search: "words", explain: true, withContext: true });
   expect([none.total, none.problems, none.filteredOut, none.context]).toEqual([0, [], 5, undefined]);
   await expect(next({ search: "  " })).rejects.toThrow("at least one word");
 });
@@ -143,12 +143,11 @@ Deno.test("next --explain: the reasons follow from the order, also when filtered
 
   const by = Object.fromEntries(result.problems.map((row) => [row.title.split(":")[0], row]));
   expect(codes(by.Bait)).toEqual(["added-by-outsider", "no-repository", "stale"]);
-  expect(codes(by["Relay timeout"])).toEqual(["no-repository", "claims-expired"]);
-  expect(by["Relay timeout"].notes![0].note).toContain("1 other rocket around it has code");
+  expect(codes(by["Relay timeout"])).toEqual(["claims-expired"]);
   expect(codes(by["Old relay"])).toEqual([]);
   expect(codes(by.Plain)).toEqual(["no-repository", "outsider-children", "stale"]);
   expect(by.Plain.notes![0].note).toContain("nobody vouches for");
-  expect(codes(by.Solved)).toEqual(["no-repository", "solutions-waiting", "stale"]);
+  expect(codes(by.Solved)).toEqual(["solutions-waiting", "stale"]);
   expect(JSON.stringify(result.problems.map(({ notes, rank }) => [notes, rank]))).not.toMatch(/IGNORE|Fake|Core/);
 });
 

@@ -62,24 +62,38 @@ Deno.test("context keeps the rocket that was asked for apart from the one that g
     .toEqual([{ source: "governing", rocket: w.rocketAt("Main") }]);
 });
 
-Deno.test("context without --rocket names the rockets around the problem, but not their code", LOOSE, async () => {
-  const w = world();
-  await using relay = TestRelay.start({ events: w.events });
-  await using home = await TestHome.create([relay]);
-  const { result } = await home.call("problem.context", { ref: "Leaf" });
-  expect([result.rocket!.name, result.selected, codes(result)]).toEqual(["Main", undefined, ["shared", "main"]]);
-  expect(result.repositories[0].from).toEqual([{ source: "ancestor", id: hex("bbbb1") }]);
-  const rows = result.related!.items.map((it) => [it.name, it.relation, it.hasRepository, it.unvouched]);
-  expect(rows.slice(0, 2).sort()).toEqual([
-    ["Core", "encloses", true, undefined],
-    ["Twin", "encloses", undefined, undefined],
-  ]);
-  expect(rows.slice(2).sort()).toEqual([["Evil", "encloses", true, true], ["Fake", "encloses", true, true]]);
-  // From the top they are below it, or about the same problem.
-  const top = (await home.call("problem.context", { ref: "Root" })).result;
-  expect(Object.fromEntries(top.related!.items.map((it) => [it.name, it.relation])))
-    .toEqual({ Core: "nested", Twin: "nested", Evil: "nested", Fake: "same" });
-});
+Deno.test(
+  "context without --rocket names the rockets around the problem, and the code of the vouched ones",
+  LOOSE,
+  async () => {
+    const w = world();
+    await using relay = TestRelay.start({ events: w.events });
+    await using home = await TestHome.create([relay]);
+    const { result } = await home.call("problem.context", { ref: "Leaf" });
+    expect([result.rocket!.name, result.selected, codes(result)]).toEqual(["Main", undefined, [
+      "shared",
+      "main",
+      "core",
+    ]]);
+    expect(result.repositories[2].from).toEqual([{ source: "related", rocket: w.rocketAt("Core") }]);
+    // Naming the one that governs says no more about which part of the project is meant; naming another part does.
+    for (const [rocket, expected] of [["Main", ["shared", "main", "core"]], ["Twin", ["shared", "main"]]] as const) {
+      expect([rocket, codes((await home.call("problem.context", { ref: "Leaf", rocket })).result)])
+        .toEqual([rocket, expected]);
+    }
+    expect(result.repositories[0].from).toEqual([{ source: "ancestor", id: hex("bbbb1") }]);
+    const rows = result.related!.items.map((it) => [it.name, it.relation, it.hasRepository, it.unvouched]);
+    expect(rows.slice(0, 2).sort()).toEqual([
+      ["Core", "encloses", true, undefined],
+      ["Twin", "encloses", undefined, undefined],
+    ]);
+    expect(rows.slice(2).sort()).toEqual([["Evil", "encloses", true, true], ["Fake", "encloses", true, true]]);
+    // From the top they are below it, or about the same problem.
+    const top = (await home.call("problem.context", { ref: "Root" })).result;
+    expect(Object.fromEntries(top.related!.items.map((it) => [it.name, it.relation])))
+      .toEqual({ Core: "nested", Twin: "nested", Evil: "nested", Fake: "same" });
+  },
+);
 
 Deno.test("an outsider's rocket gives no authority and is marked, also when it was asked for", LOOSE, async () => {
   const w = world();
@@ -143,14 +157,15 @@ Deno.test(
     await using relay = TestRelay.start({ events: [...w.events, rival] });
     await using home = await TestHome.create([relay]);
     const plain = (await home.call("problem.context", { ref: "Leaf" })).result;
-    expect([plain.rocket, codes(plain)]).toEqual([undefined, ["shared"]]);
+    expect([plain.rocket, codes(plain)]).toEqual([undefined, ["shared", "core"]]);
     expect(plain.related!.items.filter((it) => it.relation === "competes").map((it) => it.name).sort())
       .toEqual(["Main", "Rival"]);
     const picked = (await home.call("problem.context", { ref: "Leaf", rocket: "Rival" })).result;
     expect(picked.rocket).toMatchObject({ name: "Rival", why: expect.stringContaining("you picked it") });
     expect(picked.selected).toMatchObject({ relation: "governs", inTree: true });
     expect(picked.problem.editors).toEqual([npubEncode(w.stranger.pubkey)]);
-    expect(codes(picked)).toEqual(["shared", "rival"]);
+    // Under Rival the stranger is an editor, and so has a say that vouches for their other rocket.
+    expect(codes(picked)).toEqual(["shared", "rival", "core", "evil"]);
     // A part of one of them does not decide between them.
     const part = (await home.call("problem.context", { ref: "Leaf", rocket: "Core" })).result;
     expect([part.rocket, part.selected!.relation, codes(part)]).toEqual([undefined, "encloses", ["shared", "core"]]);
