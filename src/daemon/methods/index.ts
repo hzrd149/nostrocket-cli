@@ -2,6 +2,7 @@ import type { Handlers } from "../main.ts";
 import { reading } from "../freshness.ts";
 import type { SessionControl } from "../session.ts";
 import { configHandlers } from "./config.ts";
+import { cacheHandlers } from "./cache.ts";
 import { meritWriteHandlers } from "./merit-write.ts";
 import { problemHandlers } from "./problem.ts";
 import { problemWriteHandlers } from "./problem-write.ts";
@@ -19,6 +20,7 @@ export function sessionHandlers(session: SessionControl): Handlers {
   return {
     ...signerHandlers(session),
     ...configHandlers(session),
+    ...cacheHandlers(session),
     ...reading({ ...problemHandlers(session), ...rocketHandlers(session) }),
     ...writing({
       ...problemWriteHandlers(session),

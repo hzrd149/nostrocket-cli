@@ -59,6 +59,22 @@ Check the installation:
 nostrocket status
 ```
 
+## Manage the event cache
+
+`nostrocket cache status` shows the active profile's database, event count and last sync time for each relay.
+Use `cache refresh` to ask the relays again, or `cache checkpoint` to reclaim space used by the write-ahead log. All cache commands
+support `--json`; check `freshness.complete` in a refresh result to see whether all configured relays answered.
+
+```sh
+nostrocket cache backup          # Save or replace events.db.backup beside the database
+nostrocket daemon stop
+nostrocket cache clear --yes     # Remove cached events and sync history; keep the backup
+nostrocket cache restore --yes   # Optional: put the saved snapshot back
+```
+
+Clear and restore leave the daemon stopped. The next online read starts it and syncs with the relays.
+Neither operation changes your signer, settings, watch cursors, or data on relays.
+
 ## Find work
 
 Reading needs no key. The first command takes a few seconds while the relays answer.
@@ -127,14 +143,23 @@ nostrocket signer set-key    # a key stored on this computer. --generate makes a
 
 ### Skill
 
-For agents that can run commands. It teaches the workflow, the safety rules and what to do about each error.
+The skill teaches agents how to find and claim work, review solutions, and handle CLI errors. It installs instructions
+only; [install the `nostrocket` CLI](#install) separately and make sure it is on the agent's `PATH`.
+
+From the project where you use your agent, install the skill from GitHub:
+
+```sh
+pnpx skills add hzrd149/nosrocket-cli --skill nostrocket
+```
+
+Add `-g` to make the skill available across projects. To use the skill bundled with your installed CLI version instead:
 
 ```sh
 nostrocket skill install                         # to ~/.claude/skills
 nostrocket skill install --dir .claude/skills    # for one project; --dir also works for other agents
 ```
 
-Run it again after an upgrade.
+If you use the bundled skill, rerun `nostrocket skill install` with the same options after upgrading the CLI.
 
 ### MCP server
 

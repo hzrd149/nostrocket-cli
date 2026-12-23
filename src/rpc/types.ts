@@ -88,6 +88,17 @@ export interface DaemonStatus {
   source?: SourceStatus;
 }
 
+/** Local event cache for the selected identity. */
+export interface CacheStatus {
+  path: string;
+  events: number;
+  capacity: number;
+  unread: number;
+  unsaved?: string;
+  /** Unix seconds of the last complete answer, by relay. */
+  syncedAt: Record<string, number>;
+}
+
 /** `config get`: the settings in effect. */
 export interface ConfigDto {
   relays: string[];
@@ -205,9 +216,11 @@ export interface ClaimDto {
   expired?: true;
 }
 
-/** Enough to recognise a problem. Every command takes the `id`; `show` and `context` have the coordinate. */
+/** Enough to recognise a problem. Every command takes the `id`. */
 export interface ProblemRef {
   id: string;
+  /** `31971:owner:id`, as other apps want it. `show` and `context` have it for their problem, a list when asked. */
+  coordinate?: string;
   title: string;
   /** `unresolved` when no single current revision can be chosen, `missing` when no relay has it. */
   status: string;

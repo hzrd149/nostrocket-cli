@@ -10,7 +10,8 @@ ledger of **merits**, its shares. Everything you publish is public, signed with 
 
 Pass `--json` to every command: one JSON value on stdout; warnings, progress and errors as JSON on stderr. Put it before
 a `--`: what follows that is text. `--help` on any command lists its options and examples. A problem is named by an ID
-prefix (4 or more characters), coordinate, naddr or exact title.
+prefix (4 or more characters), coordinate, naddr or exact title. If the user needs the coordinate (`31971:owner:id`) for another app, `problem show` has
+it, and `--coordinates` adds it to `next`, `claims` and the problem lists.
 
 Whatever you read begins with `freshness`. Only when its `complete` is true does "not there" mean that it does not
 exist. Otherwise `gaps` names the relays that may have more, and `--refresh` asks them again.
@@ -28,6 +29,13 @@ exist. Otherwise `gaps` names the relays that may have more, and `--refresh` ask
   without it. Show the user the summary from `--dry-run`, and add `--yes` only after they agreed to exactly that.
 - **Keys stay out of sight.** Never ask for, print or pass on an nsec, a bunker URI or an nbunksec, in chat, arguments
   or files.
+
+## Local event cache
+
+`nostrocket cache status --json` inspects the active profile without requesting events. `cache refresh --json`
+asks the relays again and reports `freshness`. `cache checkpoint` flushes the write-ahead log, and `cache backup`
+saves a snapshot beside the database, replacing the previous backup. To clear the cache or restore that snapshot,
+confirm the target profile with the user, stop its daemon, then run `cache clear --yes` or `cache restore --yes`.
 
 ## Find work
 

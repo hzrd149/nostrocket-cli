@@ -14,6 +14,7 @@ import { Command, ValidationError } from "@cliffy/command";
 import { setColorEnabled } from "@std/fmt/colors";
 import { checkArguments, plainMessage, plainText } from "./src/commands/arguments.ts";
 import { configCommand } from "./src/commands/config.ts";
+import { cacheCommand } from "./src/commands/cache.ts";
 import { cursorCommand } from "./src/commands/cursor.ts";
 import { daemonCommand } from "./src/commands/daemon.ts";
 import { addressCommand, auctionCommand, meritCommand, productCommand } from "./src/commands/merit.ts";
@@ -70,6 +71,7 @@ export const nostrocket: Command<any> = new Command()
   .command("cursor", cursorCommand)
   .command("signer", signerCommand)
   .command("config", configCommand)
+  .command("cache", cacheCommand)
   .command("daemon", daemonCommand)
   .command("mcp", mcpCommand)
   .command("skill", skillCommand)

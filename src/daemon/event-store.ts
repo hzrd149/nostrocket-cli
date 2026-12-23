@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { backup, DatabaseSync } from "node:sqlite";
 import {
   AsyncEventStore,
   type DeleteEventNotification,
@@ -324,6 +324,27 @@ export class NostrEventStore extends AsyncEventStore {
   /** How many events are held. */
   count(): number {
     return this.#events.size;
+  }
+
+  /** Run between complete event admissions, including all removals caused by a deletion. */
+  maintain(operation: "checkpoint" | "backup", databasePath: string): Promise<void> {
+    const next = this.#lane.then(async () => {
+      if (this.catchUp()) throw new Error("Some cache changes are still in memory; free disk space and try again");
+      if (operation === "checkpoint") {
+        if (this.#db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy) throw new Error("Event cache is busy");
+        return;
+      }
+      const temp = Deno.makeTempFileSync({ dir: databasePath.slice(0, databasePath.lastIndexOf("/")) });
+      try {
+        await backup(this.#db, temp);
+        Deno.renameSync(temp, `${databasePath}.backup`);
+      } catch (error) {
+        Deno.removeSync(temp);
+        throw error;
+      }
+    });
+    this.#lane = next.catch(() => {});
+    return next;
   }
 
   /** Why some changes are held in memory only; undefined when all are saved. */

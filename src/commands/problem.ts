@@ -9,11 +9,13 @@ import {
   among,
   block,
   comment,
+  COORDINATES_HELP,
   day,
   footer,
   LIMIT_HELP,
   line,
   marks,
+  nameOf,
   readCommand,
   readParams,
   refLine,
@@ -42,7 +44,7 @@ export function renderProblems(list: ProblemList): void {
   table(
     ["id", "status", "updated", "rocket", "title", "note"],
     list.problems.map((row) => [
-      short(row.id, 8),
+      nameOf(row),
       row.status,
       day(row.updatedAt),
       rocketName(row.rocket ?? list.rocket),
@@ -60,7 +62,7 @@ function renderTree(tree: ProblemTree): void {
       : row.claim && !row.claim.expired
       ? ` (${shortNpub(row.claim.by)})`
       : "";
-    line(`${short(row.id, 8)}  ${"  ".repeat(row.depth)}[${row.status}] ${row.title}${marks(row)}${more}`);
+    line(`${nameOf(row)}  ${"  ".repeat(row.depth)}[${row.status}] ${row.title}${marks(row)}${more}`);
     if (row.summary) line(`          ${"  ".repeat(row.depth)}${row.summary}`);
   }
   footer(tree.problems.length, tree);
@@ -149,14 +151,24 @@ const list = readCommand("List problems, most recently updated first.")
     "--review",
     "Only what waits for a maintainer: claims on rfm problems, and proposed solutions whatever the status.",
   )
+  .option("--coordinates", COORDINATES_HELP)
   .option("--limit <count:integer>", LIMIT_HELP(50), whole)
   .example("Open problems of one rocket", "nostrocket problem list --rocket Routstr --status open,rfm --json")
   .example("What sits under a problem", "nostrocket problem list --parent 3f2a91c0")
   .example("What you have to decide", "nostrocket problem list --mine --review --json")
   .action((options) =>
     withDaemon(options, async (rpc) => {
-      const { status, parent, mine, review, limit } = options;
-      const params = { ...readParams(options), ...scopeParams(options), status, parent, mine, review, limit };
+      const { status, parent, mine, review, coordinates, limit } = options;
+      const params = {
+        ...readParams(options),
+        ...scopeParams(options),
+        status,
+        parent,
+        mine,
+        review,
+        coordinates,
+        limit,
+      };
       output(options, await rpc.call("problem.list", params), renderProblems);
     })
   );
@@ -181,14 +193,15 @@ const tree = readCommand("Show a problem tree in reading order, with its counts 
   .option("--status <status:string[]>", "Only these statuses, comma-separated.", STATUSES)
   .option("--depth <levels:integer>", "How many levels below the top to show.", whole)
   .option("--summaries", "Add each problem's summary.")
+  .option("--coordinates", COORDINATES_HELP)
   .option("--limit <count:integer>", LIMIT_HELP(0).replace("default 0", "default all"), whole)
   .example("A rocket's whole tree", "nostrocket problem tree --rocket Routstr")
   .example("Two levels below a problem", "nostrocket problem tree 3f2a91c0 --depth 2 --json")
   .action((options, ref) =>
     withDaemon(options, async (rpc) => {
-      const { status, depth, summaries, limit } = options;
+      const { status, depth, summaries, coordinates, limit } = options;
       const scope = ref === undefined ? scopeParams(options) : { rocket: options.rocket };
-      const params = { ...readParams(options), ...scope, ref, status, depth, summaries, limit };
+      const params = { ...readParams(options), ...scope, ref, status, depth, summaries, coordinates, limit };
       output(options, await rpc.call("problem.tree", params), renderTree);
     })
   );
@@ -199,12 +212,20 @@ const search = readCommand("Find problems whose title, summary or description ha
   .option("--rocket <rocket:string>", ROCKET_HELP)
   .option("--root <problem:string>", ROOT_HELP)
   .option("--all-trees", ALL_HELP, { conflicts: ["rocket", "root"] })
+  .option("--coordinates", COORDINATES_HELP)
   .option("--limit <count:integer>", LIMIT_HELP(50), whole)
   .example("Before reporting a new problem", "nostrocket problem search relay timeout --json")
   .action((options, ...words) =>
     withDaemon(options, async (rpc) => {
-      const { status, limit } = options;
-      const params = { ...readParams(options), ...scopeParams(options), query: words.join(" "), status, limit };
+      const { status, coordinates, limit } = options;
+      const params = {
+        ...readParams(options),
+        ...scopeParams(options),
+        query: words.join(" "),
+        status,
+        coordinates,
+        limit,
+      };
       output(options, await rpc.call("problem.search", params), renderProblems);
     })
   );

@@ -5,6 +5,10 @@ import type { MethodName } from "../methods.ts";
 
 // The type checker keeps this list complete and correct; the test proves the daemon serves all of it.
 const METHODS: { [M in MethodName]: "core" | "session" } = {
+  "cache.status": "session",
+  "cache.refresh": "session",
+  "cache.backup": "session",
+  "cache.checkpoint": "session",
   "daemon.status": "core",
   "daemon.watch": "core",
   "daemon.stop": "core",

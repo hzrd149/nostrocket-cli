@@ -7,10 +7,12 @@ import {
   ALL_HELP,
   checkoutHere,
   comment,
+  COORDINATES_HELP,
   footer,
   LIMIT_HELP,
   line,
   marks,
+  nameOf,
   readable,
   readCommand,
   readParams,
@@ -31,7 +33,7 @@ function renderClaims(claims: MyClaim[]): void {
   table(
     ["problem", "state", "expires", "title"],
     claims.map((claim) => [
-      short(claim.problem.id, 8),
+      nameOf(claim.problem),
       claim.winner ? `${claim.state} (held by ${claim.winner.by.slice(0, 12)}…)` : claim.state,
       time(claim.expiresAt),
       claim.problem.title,
@@ -74,7 +76,7 @@ export const discoverCommand = readCommand(
 
 /** One problem of `next --explain` or `--with-context`. */
 function renderWork(row: WorkRow, context: WorkContext | undefined): void {
-  line(`${short(row.id, 8)}  ${row.title}${marks(row)}`);
+  line(`${nameOf(row)}  ${row.title}${marks(row)}`);
   const say = (label: string, text: string | number | undefined) => text && line(`  ${label}: ${text}`);
   if (row.rank) say(`rank ${row.rank.place}`, row.rank.note);
   if (context) {
@@ -122,7 +124,7 @@ function renderNext(list: NextList): void {
   } else {table(
       ["id", "rocket", "depth", "solutions", "comments", "title"],
       list.problems.map((row) => [
-        short(row.id, 8),
+        nameOf(row),
         rocketName(row.rocket ?? list.rocket),
         row.depth,
         row.solutions,
@@ -163,6 +165,7 @@ export const nextCommand = readCommand(
   )
   .option("--explain", "Say why each ranks where it does, and what to know before you choose it.")
   .option("--with-context", "Add what is above each, its code, what you may do, and what to know.")
+  .option("--coordinates", COORDINATES_HELP)
   .option("--limit <count:integer>", LIMIT_HELP(10), whole)
   .example("In a repository", "nostrocket next --here --with-context --json")
   .example("With code, on a subject", 'nostrocket next --has-repo --search "relay timeout"')
@@ -170,13 +173,13 @@ export const nextCommand = readCommand(
   .action((options) =>
     withDaemon(options, async (rpc) => {
       const scope = options.here ? { here: await checkoutHere(options), root: options.root } : scopeParams(options);
-      const { limit, search, hasRepo, updatedSince, explain, withContext } = options;
+      const { limit, search, hasRepo, updatedSince, explain, withContext, coordinates } = options;
       const filters = {
         search,
         hasRepo,
         updatedSince: updatedSince === undefined ? undefined : parseSince(updatedSince),
       };
-      const params = { ...readParams(options), ...scope, ...filters, explain, withContext, limit };
+      const params = { ...readParams(options), ...scope, ...filters, explain, withContext, coordinates, limit };
       output(options, await rpc.call("problem.next", params), renderNext);
     })
   );
@@ -270,15 +273,20 @@ export const contextCommand = readCommand(
 export const claimsCommand = readCommand("List your claims that still run, and whether each holds its problem.")
   .option("--all", "Include claims that expired, lost or no longer matter.")
   .option("--key <npub:string>", "Someone else's claims.")
+  .option("--coordinates", COORDINATES_HELP)
   .option("--limit <count:integer>", LIMIT_HELP(50), whole)
   .example("What am I working on", "nostrocket claims --json")
   .example("Someone else's record", "nostrocket claims --key npub1… --all")
   .action((options) =>
     withDaemon(options, async (rpc) => {
-      const { all, key, limit } = options;
-      output(options, await rpc.call("problem.claims", { ...readParams(options), all, key, limit }), (result) => {
-        renderClaims(result.claims);
-        footer(result.claims.length, result);
-      });
+      const { all, key, coordinates, limit } = options;
+      output(
+        options,
+        await rpc.call("problem.claims", { ...readParams(options), all, key, coordinates, limit }),
+        (result) => {
+          renderClaims(result.claims);
+          footer(result.claims.length, result);
+        },
+      );
     })
   );

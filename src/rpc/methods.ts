@@ -1,6 +1,7 @@
 import type {
   AddressList,
   AuctionList,
+  CacheStatus,
   Checkout,
   ClaimList,
   CommentList,
@@ -70,13 +71,25 @@ export interface ConfigMethods {
   "config.unset": { params: { key: string }; result: ConfigDto };
 }
 
+export interface CacheMethods {
+  "cache.status": { params: NoParams; result: CacheStatus };
+  "cache.refresh": { params: NoParams; result: CacheStatus };
+  "cache.checkpoint": { params: NoParams; result: CacheStatus };
+  "cache.backup": { params: NoParams; result: { backup: string } };
+}
+
 /** Params of a list. */
 interface ListParams extends ReadOptions {
   /** Most rows to return; 0 for all. */
   limit?: number;
 }
+/** Params of a read that lists problems. */
+interface ProblemRowParams extends ListParams {
+  /** Add each problem's coordinate. */
+  coordinates?: boolean;
+}
 /** Params of a list of problems. */
-interface ProblemListParams extends ListParams, ScopeParams {
+interface ProblemListParams extends ProblemRowParams, ScopeParams {
   /** Statuses to keep, `unresolved` included. */
   status?: string[];
   /** Only problems the current key owns, may revise or holds a claim on. */
@@ -95,7 +108,7 @@ export interface ProblemReadMethods {
   "problem.list": { params: ProblemListParams & { parent?: string }; result: ProblemList };
   "problem.search": { params: ProblemListParams & { query: string }; result: ProblemList };
   "problem.tree": {
-    params: ListParams & ScopeParams & { ref?: string; status?: string[]; depth?: number; summaries?: boolean };
+    params: ProblemRowParams & ScopeParams & { ref?: string; status?: string[]; depth?: number; summaries?: boolean };
     result: ProblemTree;
   };
   "problem.show": { params: OneParams & Pick<ScopeParams, "rocket">; result: ProblemShow };
@@ -103,7 +116,7 @@ export interface ProblemReadMethods {
   "problem.comments": { params: OneParams & { limit?: number }; result: CommentList };
   /** Problems that could be started now, best first. `here` takes the place of a rocket; `root` is a part of it then. */
   "problem.next": {
-    params: ListParams & ScopeParams & WorkFilters & {
+    params: ProblemRowParams & ScopeParams & WorkFilters & {
       here?: Checkout;
       /** Say why each problem ranks where it does, and what to know before choosing it. */
       explain?: boolean;
@@ -119,7 +132,7 @@ export interface ProblemReadMethods {
     result: ProblemContext;
   };
   /** Claims of the current key, or of `key`. */
-  "problem.claims": { params: ListParams & { key?: string; all?: boolean }; result: ClaimList };
+  "problem.claims": { params: ProblemRowParams & { key?: string; all?: boolean }; result: ClaimList };
 }
 
 export interface RocketReadMethods {
@@ -277,6 +290,7 @@ export type Declared =
   & DaemonMethods
   & SignerMethods
   & ConfigMethods
+  & CacheMethods
   & ProblemReadMethods
   & RocketReadMethods
   & ProblemWriteMethods
@@ -284,11 +298,13 @@ export type Declared =
   & WatchMethods;
 
 /** The methods that take `ReadOptions` and answer with an object. */
-export type ReadName = {
-  [M in keyof Declared]: "offline" extends keyof Declared[M]["params"]
-    ? Declared[M]["result"] extends object ? M : never
-    : never;
-}[keyof Declared];
+export type ReadName =
+  | "cache.refresh"
+  | {
+    [M in keyof Declared]: "offline" extends keyof Declared[M]["params"]
+      ? Declared[M]["result"] extends object ? M : never
+      : never;
+  }[keyof Declared];
 
 /**
  * Every daemon method: its params and result. The CLI, daemon and MCP server compile against this map. What reads says

@@ -97,6 +97,36 @@ Deno.test(
   },
 );
 
+Deno.test("--coordinates names every listed problem in full, and only when asked", LOOSE, async () => {
+  const w = world();
+  const me = testKey();
+  const leaf = problemAt(w.owner.pubkey, id("bbbb"));
+  const claim = actionEvent(me, leaf, w.events[1].id, { marker: "claim", at: NOW - 60 });
+  const top = problemAt(w.owner.pubkey, id("aaaa"));
+  const free = problemEvent(w.owner, { id: id("dddd"), title: "Free leaf", root: top, parents: [top], at: NOW - 600 });
+  await using relay = TestRelay.start({ events: [...w.events, free, claim] });
+  await using cli = await Cli.create();
+  await cli.json(["config", "set", "relays", relay.url]);
+  const lists = [
+    ["problem", "list", "--rocket", "Test"],
+    ["problem", "search", "leaf"],
+    ["problem", "tree", "--rocket", "Test"],
+    ["next", "--all-trees"],
+    ["claims", "--key", me.pubkey],
+  ];
+  for (const args of lists) {
+    const rows = (result: { problems?: unknown[]; claims?: { problem: unknown }[] }) =>
+      (result.problems ?? result.claims!.map(({ problem }) => problem)) as { id: string; coordinate?: string }[];
+    const plain = rows(await cli.json(args));
+    const full = rows(await cli.json([...args, "--coordinates"]));
+    expect([args, plain.length > 0, plain.some((row) => "coordinate" in row)]).toEqual([args, true, false]);
+    expect(full.map((row) => row.id)).toEqual(plain.map((row) => row.id));
+    for (const row of full) expect(row.coordinate).toMatch(new RegExp(`^31971:[0-9a-f]{64}:${row.id}$`));
+    const { out } = await cli.run([...args, "--coordinates"]);
+    for (const row of full) expect(out).toContain(row.coordinate);
+  }
+});
+
 Deno.test("no cache and no relay: exit 1 with RELAYS_UNAVAILABLE and nothing on stdout", LOOSE, async () => {
   await using relay = TestRelay.start();
   await relay.goOffline();

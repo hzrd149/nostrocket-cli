@@ -102,7 +102,12 @@ export const line = (text: string): void => console.log(cleanLine(text));
 export const marks = (row: ProblemRow): string =>
   `${row.unverified ? " [UNVERIFIED]" : ""}${row.deleted ? " [DELETED]" : ""}`;
 
-export const refLine = (ref: ProblemRef): string => `${short(ref.id, 8)}  ${ref.status.padEnd(10)}  ${ref.title}`;
+export const COORDINATES_HELP = "Give each problem's full coordinate, 31971:owner:id, as other apps want it.";
+
+/** What names a problem in a list: its coordinate when that was asked for, else a short ID. */
+export const nameOf = (ref: ProblemRef): string => ref.coordinate ?? short(ref.id, 8);
+
+export const refLine = (ref: ProblemRef): string => `${nameOf(ref)}  ${ref.status.padEnd(10)}  ${ref.title}`;
 
 export const rocketName = (coordinate: string | undefined): string => coordinate?.split(":").slice(2).join(":") ?? "";
 
