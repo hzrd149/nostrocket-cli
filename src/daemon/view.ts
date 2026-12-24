@@ -23,6 +23,7 @@ import {
   type Auction,
   AUCTION_KIND,
   buildProblemState,
+  CLAIM_KIND,
   CLOCK_SKEW_SECONDS,
   COMMENT_KIND,
   coordinateOwner,
@@ -53,12 +54,15 @@ import {
   type RepositoryAnnouncement,
   ROCKET_KIND,
   selectRockets,
+  SOLUTION_KIND,
 } from "../protocol/mod.ts";
 import { unixNow } from "../reactive.ts";
 
 /** Every kind the daemon caches for reads. */
 export const NOSTROCKET_KINDS = [
   DELETION_KIND,
+  CLAIM_KIND,
+  SOLUTION_KIND,
   COMMENT_KIND,
   MERIT_REQUEST_KIND,
   MERIT_VOTE_KIND,
@@ -82,6 +86,8 @@ export function isRelevant(event: NostrEvent): boolean {
       return parseProblem(event) !== undefined;
     case ROCKET_KIND:
       return parseRocket(event) !== undefined;
+    case CLAIM_KIND:
+    case SOLUTION_KIND:
     case COMMENT_KIND:
       return parseAction(event) !== undefined;
     case MERIT_REQUEST_KIND:
@@ -157,7 +163,7 @@ const PACE = 0.08;
 const MAX_WAIT = 86_400;
 
 const partOf = (kind: number): Part =>
-  kind === COMMENT_KIND
+  kind === COMMENT_KIND || kind === CLAIM_KIND || kind === SOLUTION_KIND
     ? "actions"
     : kind === PROBLEM_KIND || kind === ROCKET_KIND || kind === DELETION_KIND
     ? "problems"

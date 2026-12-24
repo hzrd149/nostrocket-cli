@@ -171,8 +171,9 @@ export function block(text: string, indent = "  "): void {
   for (const row of cleanText(text).split("\n")) console.log(`${indent}${row}`);
 }
 
-export function comment(item: CommentDto & Pick<SolutionDto, "declined">): void {
+export function comment(item: CommentDto & Pick<SolutionDto, "declined" | "links">): void {
   console.log(`${short(item.id, 8)}  ${time(item.at)}  ${person(item.by)}${item.declined ? "  (declined)" : ""}`);
-  block(item.content);
+  for (const link of item.links ?? []) block(link);
+  if (item.content) block(item.content);
   if (item.truncated) console.log("  (cut; --full shows all)");
 }

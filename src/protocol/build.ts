@@ -1,5 +1,5 @@
 /**
- * Unsigned templates for problems and kind 1111 workflow events.
+ * Unsigned templates for problems and workflow events.
  *
  * A revision is a complete snapshot, so it starts from the head's own tags and replaces only what changed. Tags this
  * library does not know are carried over as they are. Every builder checks permission itself.
@@ -25,6 +25,7 @@ import {
   assertRocketCoordinate,
   assertTimestamp,
   type BitcoinBlock,
+  CLAIM_KIND,
   COMMENT_KIND,
   coordinateOwner,
   isHex64,
@@ -34,6 +35,7 @@ import {
   relayHint,
   replaceTags,
   REPOSITORY_COORDINATE,
+  SOLUTION_KIND,
   type UnsignedTemplate,
 } from "./types.ts";
 
@@ -122,7 +124,7 @@ function draftTags(draft: ProblemDraft, status: ProblemStatus, graph: string[][]
 const template = (draft: ProblemDraft, tags: string[][]): UnsignedTemplate => ({
   kind: PROBLEM_KIND,
   created_at: draft.createdAt,
-  content: draft.description?.trim() ?? "",
+  content: draft.description ?? "",
   tags,
 });
 
@@ -390,7 +392,7 @@ export function buildRevision(
   return {
     kind: PROBLEM_KIND,
     created_at: createdAt,
-    content: changes.description === undefined ? head.event.content : changes.description.trim(),
+    content: changes.description === undefined ? head.event.content : changes.description,
     tags,
   };
 }
@@ -423,16 +425,29 @@ export function buildWorkflowEvent(
   if (createdAt < head.createdAt) {
     throw new ProtocolError("CONFLICT", "created_at must not be earlier than the revision it refers to.");
   }
-  let content = input.text?.trim() ?? "";
-  if (input.type === "comment" && !content) throw bad("A comment needs text.");
+  let content = input.text ?? "";
+  if (input.type === "comment" && !content.trim()) throw bad("A comment needs text.");
   if (input.type === "claim" && !content) content = "Claiming this problem.";
   if (input.type === "patched") {
     const url = URL.parse(input.proof.trim());
     if (url?.protocol !== "https:") throw bad("Proof must be an https URL.");
     if (url.username || url.password) throw bad("Proof must not contain a username or password.");
-    content = [input.proof.trim(), content].filter(Boolean).join("\n\n");
   }
   const relay = originRelay(node);
+  if (input.type !== "comment") {
+    return {
+      kind: input.type === "claim" ? CLAIM_KIND : SOLUTION_KIND,
+      created_at: createdAt,
+      content,
+      tags: [
+        ["a", coordinate, relay],
+        ["e", head.id, relay, head.author],
+        ["p", node.owner, relay],
+        ...(head.author === node.owner ? [] : [["p", head.author, relay]]),
+        ...(input.type === "patched" ? [["r", input.proof.trim()]] : []),
+      ],
+    };
+  }
   return {
     kind: COMMENT_KIND,
     created_at: createdAt,
@@ -445,7 +460,6 @@ export function buildWorkflowEvent(
       ["e", head.id, relay, head.author],
       ["k", KIND],
       ["p", head.author, relay],
-      ...(input.type === "comment" ? [] : [[input.type]]),
     ],
   };
 }

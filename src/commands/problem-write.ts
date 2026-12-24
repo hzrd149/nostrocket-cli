@@ -200,7 +200,9 @@ export const solve = writeCommand("Propose a solution. A maintainer decides whet
     await runWrite(options, (rpc) => rpc.call("problem.solve", { ...writeParams(options), ref, proof, text }));
   });
 
-export const comment = writeCommand(`Comment on a problem. ${COMMENT_LIMIT}`)
+export const comment = writeCommand(
+  `Comment in plain text. Include image URLs directly and mention people with nostr:npub or nostr:nprofile links. ${COMMENT_LIMIT}`,
+)
   .arguments("<problem:string> [text:string]")
   .option("--file <path:string>", TEXT_FILE)
   .option("--stdin", TEXT_STDIN)

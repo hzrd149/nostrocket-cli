@@ -192,7 +192,9 @@ export function parseProblem(event: NostrEvent): ProblemRevision | undefined {
     createdAt: event.created_at,
     title: firstLine(text.title || summary || event.content) ?? "Untitled problem",
     ...(summary ? { summary } : {}),
-    description: event.content.trim() || (text.tldr || paragraphs.length > 1 ? paragraphs.join("\n\n") : ""),
+    description: event.content.trim()
+      ? event.content
+      : (text.tldr || paragraphs.length > 1 ? paragraphs.join("\n\n") : ""),
     status: isProblemStatus(status) ? status : "open",
     statusDeclared: isProblemStatus(status),
     ...(childStatus === "rfm" || childStatus === "open" ? { childStatus } : {}),

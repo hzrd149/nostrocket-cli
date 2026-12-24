@@ -11,7 +11,7 @@ import type { Credential, StoredSigner } from "../signer.ts";
 export type LiveSigner = PrivateKeySigner | NostrConnectSigner;
 
 /** The event kinds this CLI writes, and the only ones it asks a remote signer to sign. */
-export const SIGNED_KINDS: readonly number[] = [31971, 1111, 31108, 1409, 1410, 1412, 1413, 1908];
+export const SIGNED_KINDS: readonly number[] = [31971, 1111, 1418, 1419, 31108, 1409, 1410, 1412, 1413, 1908];
 
 /** The NIP-46 permissions requested from a remote signer. */
 export const PERMISSIONS: string[] = NostrConnectSigner.buildSigningPermissions([...SIGNED_KINDS]);

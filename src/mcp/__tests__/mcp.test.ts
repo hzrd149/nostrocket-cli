@@ -316,13 +316,13 @@ Deno.test("writes publish, a dry run does not, and confirmation is the user's", 
   const { call } = await world.connect(["--allow-writes"]);
 
   const dry = await call("claim_problem", { problem: "bbbb2", dry_run: true });
-  expect(dry.data).toMatchObject({ dryRun: true, event: { kind: 1111, pubkey: worker.pubkey } });
+  expect(dry.data).toMatchObject({ dryRun: true, event: { kind: 1418, pubkey: worker.pubkey } });
   expect(relay.published).toEqual([]);
 
   const claimed = await call("claim_problem", { problem: "bbbb2" });
   expect([claimed.isError, claimed.data.id]).toEqual([false, relay.published.at(-1)!.id]);
   expect(claimed.data.next).toEqual({ tool: "propose_solution", arguments: { problem: LEAF, proof: "URL" } });
-  expect(relay.published.at(-1)!.tags).toContainEqual(["claim"]);
+  expect(relay.published.at(-1)!.kind).toBe(1418);
   expect((await call("claim_problem", { problem: "bbbb2" })).data.unchanged).toBe(true);
   expect((await call("next_problems")).data.yours).toMatchObject([{ id: claimed.data.id }]);
 

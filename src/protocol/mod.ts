@@ -10,6 +10,7 @@ export {
   ADDRESS_KIND,
   AUCTION_KIND,
   type BitcoinBlock,
+  CLAIM_KIND,
   CLOCK_SKEW_SECONDS,
   COMMENT_KIND,
   coordinateOwner,
@@ -32,6 +33,7 @@ export {
   REPOSITORY_COORDINATE,
   REPOSITORY_KIND,
   ROCKET_KIND,
+  SOLUTION_KIND,
   type UnsignedTemplate,
 } from "./types.ts";
 export {

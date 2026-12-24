@@ -1,9 +1,11 @@
+import { setShortTextContent } from "applesauce-core/operations/content";
 import {
   buildChildProblem,
   buildRevision,
   buildRootProblem,
   buildWorkflowEvent,
   type ChildStatus,
+  CLAIM_KIND,
   CLAIM_SECONDS,
   claimsBy,
   createProblemId,
@@ -54,6 +56,7 @@ import {
   crossed,
   deletionQuestions,
   inQuotes,
+  markdown,
   paragraphs,
   problemContext,
   problemQuestions,
@@ -61,7 +64,6 @@ import {
   requiredText,
   settled,
   showCommand,
-  text,
   titled,
   titleText,
   unsettled,
@@ -202,9 +204,9 @@ function unnamed({ problemId }: Settled, claims: readonly EffectiveClaim[]): Cli
   );
 }
 
-/** The link a solution starts with. */
-function proofOf({ content }: { content: string }): string | undefined {
-  const url = URL.parse(content.trim().split(/\s/, 1)[0]);
+/** Prefer the dedicated work link, with a fallback for text-only proposals. */
+function proofOf({ content, links }: { content: string; links: string[] }): string | undefined {
+  const url = URL.parse(links[0] ?? content.trim().split(/\s/, 1)[0]);
   return url?.protocol === "https:" ? url.href.slice(0, 300) : undefined;
 }
 
@@ -509,16 +511,19 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
         input.type === "patched" ? "solve" : input.type,
       );
       const createdAt = Math.max(now, head.createdAt);
-      const template = held
-        ? mine.find(({ id }) => id === held)?.event ?? { kind: 1111, created_at: now, content: "", tags: [] }
+      let template = held
+        ? mine.find(({ id }) => id === held)?.event ?? { kind: CLAIM_KIND, created_at: now, content: "", tags: [] }
         : buildWorkflowEvent(snapshot.state, coordinate, author, input, createdAt, holder);
+      if (input.type === "comment") template = await setShortTextContent(template.content)(template);
       // The same words again within the hour are a retry. A solution counts only against the revision it was made for.
       const existing = held ??
         (input.type === "claim"
           ? undefined
           : mine.find((action) =>
             action.event.content === template.content && action.createdAt > now - RECENT &&
-            (input.type === "comment" || action.references.includes(head.id))
+            (input.type === "comment" ||
+              (action.references.includes(head.id) &&
+                action.links.includes(input.proof)))
           )?.id);
       const claimed = mine.find(({ id }) => id === held)?.createdAt ?? createdAt;
       const rfm = input.type === "claim" && head.status === "rfm";
@@ -838,14 +843,14 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
       });
     },
 
-    "problem.claim": (params, ctx) => act(params, ctx, { type: "claim", text: text(params.text, "Text") }),
+    "problem.claim": (params, ctx) => act(params, ctx, { type: "claim", text: markdown(params.text, "Text") }),
 
     "problem.solve": (params, ctx) => {
       const proof = requiredText(params.proof, "Proof");
       if (URL.parse(proof)?.protocol !== "https:" || /\s/.test(proof)) {
         throw bad("Proof must be an https URL", "Link to the merged change, release or document that solves it.");
       }
-      return act(params, ctx, { type: "patched", proof, text: text(params.text, "Text") });
+      return act(params, ctx, { type: "patched", proof, text: markdown(params.text, "Text") });
     },
 
     "problem.comment": (params, ctx) =>

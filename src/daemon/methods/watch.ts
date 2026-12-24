@@ -230,7 +230,14 @@ class Happenings {
         }
         const { content } = action.event;
         const short = cut(content, CONTENT);
-        return { type, ...base, content: short, ...(short === content ? {} : { truncated: true }), ...why };
+        return {
+          type,
+          ...base,
+          ...(action.links.length ? { links: action.links } : {}),
+          content: short,
+          ...(short === content ? {} : { truncated: true }),
+          ...why,
+        };
       });
     }
   }

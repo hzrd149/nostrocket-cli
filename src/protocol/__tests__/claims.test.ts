@@ -108,8 +108,8 @@ Deno.test("claims: loose shapes are only comments", () => {
   const leaf = revision(LEAF, { at: 10 });
   const claim = action(LEAF, leaf, ME, 20, "claim");
   const variants = [
-    { ...claim, tags: [...claim.tags, ["claim"]] },
-    { ...claim, tags: [...claim.tags, ["patched"]] },
+    { ...claim, kind: 1111, tags: [...claim.tags, ["claim"]] },
+    { ...claim, kind: 1111, tags: [...claim.tags, ["patched"]] },
     { ...claim, tags: [...claim.tags, ["e", hex("7")]] },
     { ...claim, tags: claim.tags.filter((tag) => tag[0] !== "a") },
   ];

@@ -3,6 +3,7 @@ import { levenshteinDistance } from "@std/text/levenshtein-distance";
 import { decodePointer } from "applesauce-core/helpers/pointers";
 import { LOCAL_PROJECT_FILE, PROJECT_FILE } from "../project.ts";
 import {
+  CLAIM_KIND,
   COMMENT_KIND,
   coordinateOwner,
   isHex64,
@@ -12,6 +13,7 @@ import {
   type ProblemNode,
   type Rocket,
   ROCKET_KIND,
+  SOLUTION_KIND,
 } from "../protocol/mod.ts";
 import { compareText } from "../protocol/types.ts";
 import { unixNow } from "../reactive.ts";
@@ -250,7 +252,12 @@ export class Reader {
     const found = await this.#lookup(() => matchProblem(this.snapshot, ref), ref, async () => {
       if (!id || !isHex64(id)) return;
       await this.feed.find({ kinds: [PROBLEM_KIND], "#d": [id] }, ref.relays);
-      if (ref.id) await this.feed.find({ ids: [ref.id], kinds: [PROBLEM_KIND, COMMENT_KIND] }, ref.relays);
+      if (ref.id) {
+        await this.feed.find(
+          { ids: [ref.id], kinds: [PROBLEM_KIND, COMMENT_KIND, CLAIM_KIND, SOLUTION_KIND] },
+          ref.relays,
+        );
+      }
     });
     if (found) return found;
     const words = typed(input);

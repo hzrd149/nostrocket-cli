@@ -1,8 +1,9 @@
-/** Kind 1111 workflow events: comments, best-effort claims and proposed solutions. */
+/** Workflow events: comments, best-effort claims and proposed solutions. */
 import type { ProblemRevision, ProblemStatus } from "./problem.ts";
 import { mayRevise } from "./authority.ts";
 import { descendants, type ProblemNode, type ProblemState } from "./state.ts";
 import {
+  CLAIM_KIND,
   COMMENT_KIND,
   compareText,
   isFuture,
@@ -11,6 +12,7 @@ import {
   isWellFormed,
   newestFirst,
   type NostrEvent,
+  SOLUTION_KIND,
 } from "./types.ts";
 
 /** A claim lasts 24 hours from its own `created_at`. */
@@ -26,36 +28,34 @@ export interface ProblemAction {
   coordinate: string;
   /** Events referred to by `e` tags; the first is normally the problem revision. */
   references: string[];
+  /** Work URIs from a solution. */
+  links: string[];
 }
 
 /** Actions grouped by problem coordinate. */
 export type ActionIndex = ReadonlyMap<string, readonly ProblemAction[]>;
 
-/**
- * Parse a kind 1111 event about a problem, or return `undefined`.
- *
- * Only an exact claim shape counts as a claim: one bare `claim` marker, one revision and one coordinate. Anything looser
- * is a comment, because a claim blocks other people's work. Solutions are read leniently, since most live ones also cite
- * the events that prove the work.
- */
+/** NIP-22 comments use the root address. Actions use their own kind and origin address. */
 export function parseAction(event: NostrEvent): ProblemAction | undefined {
-  if (event?.kind !== COMMENT_KIND || !isWellFormed(event)) return undefined;
+  if (!event || !isWellFormed(event)) return undefined;
+  const type = event.kind === COMMENT_KIND
+    ? "comment"
+    : event.kind === CLAIM_KIND
+    ? "claim"
+    : event.kind === SOLUTION_KIND
+    ? "patched"
+    : undefined;
+  if (!type) return undefined;
   const values = (name: string) => event.tags.filter((tag) => tag[0] === name);
-  const scopes = new Set(values("A").map((tag) => tag[1]));
-  const [coordinate] = scopes;
-  if (scopes.size !== 1 || !isProblemCoordinate(coordinate)) return undefined;
-  const addresses = values("a");
-  const references = values("e").map((tag) => tag[1]).filter(isHex64);
-  const claims = values("claim");
-  const patched = values("patched");
-  let type: ProblemAction["type"] = "comment";
-  if (claims.length && !patched.length) {
-    const exact = claims.length === 1 && claims[0]!.length === 1 && references.length === 1 &&
-      addresses.length === 1 && addresses[0]![1] === coordinate;
-    if (exact) type = "claim";
-  } else if (patched.length && !claims.length && addresses.some((tag) => tag[1] === coordinate) && references.length) {
-    type = "patched";
-  }
+  const scopes = values(type === "comment" ? "A" : "a");
+  const coordinate = scopes[0]?.[1];
+  if (scopes.length !== 1 || !coordinate || !isProblemCoordinate(coordinate)) return undefined;
+  const revisions = values("e");
+  const references = revisions.map((tag) => tag[1]).filter(isHex64);
+  if (
+    type !== "comment" && (revisions.length !== 1 || references.length !== 1 ||
+      !values("p").some((tag) => tag[1] === coordinate.split(":")[1]))
+  ) return undefined;
   return {
     type,
     event,
@@ -64,10 +64,11 @@ export function parseAction(event: NostrEvent): ProblemAction | undefined {
     createdAt: event.created_at,
     coordinate,
     references,
+    links: type === "patched" ? values("r").flatMap(([, uri]) => uri ? [uri] : []) : [],
   };
 }
 
-/** Index kind 1111 events by problem, without duplicates, oldest first. Other events are skipped. */
+/** Index workflow events by problem, without duplicates, oldest first. Other events are skipped. */
 export function indexActions(events: Iterable<NostrEvent>): ActionIndex {
   const index = new Map<string, ProblemAction[]>();
   const seen = new Set<string>();
@@ -275,6 +276,7 @@ export interface Solution {
   createdAt: number;
   /** Proof as published. Untrusted text. */
   content: string;
+  links: string[];
   /** Problem revision the solution was written against, when it is held and trusted. */
   revisionId?: string;
   /** Recorded in a `patch` tag on the head. On a closed problem this means the solution was accepted. */
@@ -346,6 +348,7 @@ export function solutions(node: ProblemNode, actions: ActionIndex): Solution[] {
       author: action.author,
       createdAt: action.createdAt,
       content: action.event.content,
+      links: action.links,
       ...(revisionId ? { revisionId } : {}),
       recorded: node.head?.patches.some((patch) => patch.eventId === action.id && patch.author === action.author) ??
         false,

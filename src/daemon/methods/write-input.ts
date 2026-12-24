@@ -7,6 +7,7 @@ import {
   ancestorOwners,
   ancestors,
   type BitcoinBlock,
+  CLAIM_KIND,
   COMMENT_KIND,
   coordinateOwner,
   DELETION_KIND,
@@ -23,6 +24,7 @@ import {
   type Rocket,
   ROCKET_KIND,
   rocketHistory,
+  SOLUTION_KIND,
 } from "../../protocol/mod.ts";
 import { unixNow } from "../../reactive.ts";
 import { cleanLine } from "../../redact.ts";
@@ -48,6 +50,13 @@ export function text(value: string | undefined, what: string): string | undefine
   return trimmed;
 }
 
+/** Preserve Markdown indentation and hard breaks, including at the edges. */
+export function markdown(value: string | undefined, what: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (count(value) > TEXT_LIMIT) throw bad(`${what} has ${count(value)} characters; the limit is ${TEXT_LIMIT} in all`);
+  return value.trim() ? value : "";
+}
+
 export function requiredText(value: string | undefined, what: string): string {
   const result = text(value, what);
   if (!result) throw bad(`${what} is empty`);
@@ -69,7 +78,7 @@ export function titleText(value: string | undefined, what = "Title"): string {
 
 /** Text whose every paragraph is short enough to be read. Names each one that is not. */
 export function paragraphs(value: string | undefined, what: string): string | undefined {
-  const result = text(value, what);
+  const result = markdown(value, what);
   const long = (result ?? "").split(/\r?\n[ \t]*\r?\n/).map((part) => count(part.trim()))
     .flatMap((length, at) => length > PARAGRAPH_LIMIT ? [`paragraph ${at + 1} has ${length}`] : []);
   if (long.length) {
@@ -266,6 +275,7 @@ export function problemContext(
       PROBLEM_KIND,
     ),
     ...node ? crossed(split(state, node).former, "#d", [coordinate.slice(-64)], PROBLEM_KIND) : [],
+    { kinds: [CLAIM_KIND, SOLUTION_KIND], "#a": [coordinate] },
     { kinds: [COMMENT_KIND], "#A": [coordinate] },
     ...deletionQuestions(live.map(({ author }) => author), live.map(({ id }) => id)),
   ];

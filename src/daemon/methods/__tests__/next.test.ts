@@ -181,7 +181,7 @@ Deno.test("next --with-context: agrees with context, and says once what rows sha
   ]);
   expect(result.problems[0].rank).toBeUndefined();
   const main = (await home.call("problem.next", { rocket: "Main", withContext: true })).result;
-  expect(main.problems.map((row) => row.descriptionLength)).toEqual([undefined, undefined, undefined, 599, undefined]);
+  expect(main.problems.map((row) => row.descriptionLength)).toEqual([undefined, undefined, undefined, 600, undefined]);
   // Governing says the rest.
   expect(main.context!.selected).toEqual({ coordinate: w.rocketAt("Main"), relation: "governs", inTree: true });
 });

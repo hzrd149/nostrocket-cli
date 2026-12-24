@@ -7,6 +7,8 @@
 
 export const PROBLEM_KIND = 31971;
 export const ROCKET_KIND = 31108;
+export const CLAIM_KIND = 1418;
+export const SOLUTION_KIND = 1419;
 export const COMMENT_KIND = 1111;
 export const MERIT_REQUEST_KIND = 1409;
 export const MERIT_VOTE_KIND = 1410;

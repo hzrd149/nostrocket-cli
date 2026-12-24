@@ -93,13 +93,13 @@ export const action = (
   marker?: "claim" | "patched",
   content = "",
 ) =>
-  event(1111, by, at, [
+  event(marker === "claim" ? 1418 : marker ? 1419 : 1111, by, at, [
     ["A", coordinate, ""],
     ["K", "31971"],
     ["a", coordinate, ""],
     ["e", target.id, "", target.pubkey],
     ["k", "31971"],
-    ...(marker ? [[marker]] : []),
+    ["p", coordinate.split(":")[1]!],
   ], content);
 
 export function expectCode(code: ProtocolErrorCode, run: () => unknown): ProtocolError {

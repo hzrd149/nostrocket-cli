@@ -1,3 +1,4 @@
+import { nprofileEncode } from "applesauce-core/helpers/pointers";
 import { expect } from "@std/expect";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -44,11 +45,14 @@ Deno.test("claim, solve, comment, accept: each lands, links to the head and is w
   await using maintainer = await Person.create([relay], { key: w.maintainer });
   const problem = w.at("bbbb1");
 
-  const claim = await worker.write("problem.claim", { ref: "bbbb1" });
+  const plan = `    code block\n\n**Review** @${npub(w.maintainer.pubkey)}  \nnext line\n`;
+  const claim = await worker.write("problem.claim", { ref: "bbbb1", text: plan });
+  expect(relay.published.at(-1)!.content).toBe(plan);
+  expect(relay.published.at(-1)!.tags.filter(([name]) => name === "p")).toEqual([["p", w.owner.pubkey, ""]]);
   expect(claim).toMatchObject({ problem, status: "open", relays: { accepted: [`${relay.url}/`], failed: [] } });
   expect(claim.expiresAt! - NOW).toBeGreaterThan(86_000);
   expect(claim.next).toContain(`problem solve ${hex("bbbb1")}`);
-  expect(relay.events[0].tags).toContainEqual(["claim"]);
+  expect(relay.events[0].kind).toBe(1418);
   // Again is safe; by somebody else it is refused with the holder.
   expect(await worker.write("problem.claim", { ref: "bbbb1" })).toMatchObject({ id: claim.id, unchanged: true });
   const taken = await maintainer.fails("problem.claim", { ref: "bbbb1" });
@@ -64,8 +68,20 @@ Deno.test("claim, solve, comment, accept: each lands, links to the head and is w
   expect(await worker.write("problem.solve", { ref: "bbbb1", proof, text: "Fixed it" }))
     .toMatchObject({ id: solution.id, unchanged: true });
 
-  const comment = await worker.write("problem.comment", { ref: "bbbb1", text: "--json looks fine" });
-  expect(await worker.write("problem.comment", { ref: "bbbb1", text: "--json looks fine" }))
+  expect(relay.published.at(-1)).toMatchObject({ kind: 1419, content: "Fixed it" });
+  expect(relay.published.at(-1)!.tags).toContainEqual(["r", proof]);
+  const who = npub(w.maintainer.pubkey);
+  const other = testKey().pubkey;
+  const profile = nprofileEncode({ pubkey: other, relays: ["wss://relay.example.com"] });
+  const text = `See @${who} nostr:${who} nostr:${profile} #Review https://example.com/picture.png`;
+  const comment = await worker.write("problem.comment", { ref: "bbbb1", text });
+  const sent = relay.published.at(-1)!;
+  expect(sent.kind).toBe(1111);
+  expect(sent.content).toBe(text.replace("@", "nostr:"));
+  expect(sent.tags.filter(([name, key]) => name === "p" && key === w.maintainer.pubkey)).toHaveLength(1);
+  expect(sent.tags.some(([name, key]) => name === "p" && key === other)).toBe(true);
+  expect(sent.tags).toContainEqual(["t", "review"]);
+  expect(await worker.write("problem.comment", { ref: "bbbb1", text }))
     .toMatchObject({ id: comment.id, unchanged: true });
   expect(relay.published.length).toBe(3);
 
@@ -396,7 +412,7 @@ Deno.test("a dry run signs and sends nothing, and works for any key without a si
     withoutSigner: true,
     relays: [`${relay.url}/`],
     problem: w.at("bbbb1"),
-    event: { kind: 1111, pubkey: person.key.pubkey, content: "Claiming this problem." },
+    event: { kind: 1418, pubkey: person.key.pubkey, content: "Claiming this problem." },
   });
   expect(dry.checks[0]).toBe("1 of 1 relays confirmed the state this builds on");
   expect(Object.keys(dry.event).sort()).toEqual(["content", "created_at", "kind", "pubkey", "tags"]);

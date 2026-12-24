@@ -214,7 +214,7 @@ Deno.test("signer connect: bunker URI, exact permissions, matching credential, o
   expect(remote.permissions).toEqual([PERMISSIONS]);
   expect(PERMISSIONS).toEqual([
     "get_public_key",
-    ...[31971, 1111, 31108, 1409, 1410, 1412, 1413, 1908].map((kind) => `sign_event:${kind}`),
+    ...[31971, 1111, 1418, 1419, 31108, 1409, 1410, 1412, 1413, 1908].map((kind) => `sign_event:${kind}`),
   ]);
   const signer = await session.signer(context(expectedSigner(remote.uri)).ctx);
   expect((await signer.sign(template)).pubkey).toBe(remote.user.pubkey);

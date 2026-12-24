@@ -195,14 +195,9 @@ Deno.test("workflow: comments, claims and solutions refer to the head", () => {
   const state = build([root, leaf]);
   const claim = buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "claim" }, 20);
   expect(claim.tags).toEqual([
-    ["A", LEAF, ""],
-    ["K", "31971"],
-    ["P", OWNER, ""],
     ["a", LEAF, ""],
     ["e", leaf.id, "", OWNER],
-    ["k", "31971"],
     ["p", OWNER, ""],
-    ["claim"],
   ]);
   const signed = sign(claim, OUTSIDER);
   const held = effectiveClaim(state.problems.get(LEAF)!, indexActions([signed]), 30)!;
@@ -210,7 +205,7 @@ Deno.test("workflow: comments, claims and solutions refer to the head", () => {
   expectCode("CONFLICT", () => buildWorkflowEvent(state, LEAF, hex("9"), { type: "claim" }, 31, held));
   const proof = "https://example.com/pr/1";
   const solved = buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", proof, text: "Done" }, 20);
-  expect([solved.content, solved.tags.at(-1)]).toEqual([`${proof}\n\nDone`, ["patched"]]);
+  expect([solved.content, solved.tags.at(-1)]).toEqual(["Done", ["r", proof]]);
   for (const bad of ["javascript:alert(1)", "nope", "http://example.com/pr/1", "https://u:p@example.com"]) {
     expectCode("BAD_REQUEST", () => buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", proof: bad }, 20));
   }

@@ -440,7 +440,7 @@ Deno.test("a claim that was withdrawn or has run out is not given back", LOOSE, 
   };
   const events = [w.root, w.first, proof, patched];
   {
-    const withdrawn = worker.sign({ kind: 5, created_at: T + 11, tags: [["e", claim.id], ["k", "1111"]] });
+    const withdrawn = worker.sign({ kind: 5, created_at: T + 11, tags: [["e", claim.id], ["k", "1418"]] });
     await using relay = TestRelay.start({ events: [...events, claim, withdrawn] });
     await fails(relay);
   }
@@ -450,7 +450,7 @@ Deno.test("a claim that was withdrawn or has run out is not given back", LOOSE, 
   await using late = TestRelay.start({ events: [...events, claim] });
   await using person = await Person.create([late], { key: w.maintainer });
   person.tamper((event) => {
-    late.add(worker.sign({ kind: 5, tags: [["e", claim.id], ["k", "1111"]] }));
+    late.add(worker.sign({ kind: 5, tags: [["e", claim.id], ["k", "1418"]] }));
     return event;
   });
   expect((await person.fails("problem.ackClaim", { ref: ID, claim: claim.id })).code).toBe("CONFLICT");
@@ -680,7 +680,7 @@ Deno.test(
     await person.home.call("problem.show", { ref: ID });
     for (const { key, event } of [last, claims[0]]) {
       relay.add(
-        key.sign({ kind: 5, tags: [["e", event.id], ["k", "1111"]] }),
+        key.sign({ kind: 5, tags: [["e", event.id], ["k", "1418"]] }),
       );
     }
     expect((await person.fails("problem.ackClaim", { ref: ID, claim: last.event.id })).code).toBe("NOT_FOUND");

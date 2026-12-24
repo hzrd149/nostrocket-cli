@@ -371,6 +371,7 @@ export interface CommentDto {
 }
 
 export interface SolutionDto extends CommentDto {
+  links?: string[];
   /** Recorded by the problem's current revision; on a closed problem that means accepted. */
   recorded?: true;
   /** A maintainer recorded it and then reopened the problem without it. */
@@ -973,7 +974,13 @@ export type WatchEvent =
   | WatchBase & { type: "status"; problem: ProblemRef; from: string; to: string } & Partial<Changed>
   | WatchBase & { type: "deleted"; problem: ProblemRef }
   | WatchBase & { type: "claim"; problem: ProblemRef; state: "active" | "pending" | "ineffective"; expiresAt: number }
-  | WatchBase & { type: "solution" | "comment"; problem: ProblemRef; content: string; truncated?: true }
+  | WatchBase & {
+    type: "solution" | "comment";
+    problem: ProblemRef;
+    links?: string[];
+    content: string;
+    truncated?: true;
+  }
   | WatchBase & { type: "merit-request"; request: MeritRow }
   | WatchBase & { type: "merit-vote"; request: MeritRow; vote: string; votepower: string }
   | WatchBase & { type: "rocket"; rocket: RocketRow; issued?: string } & Changed

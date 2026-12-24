@@ -86,7 +86,7 @@ export function rocketEvent(
   });
 }
 
-/** A signed comment on a problem revision (kind 1111); `marker` makes it a claim or a solution. */
+/** A signed comment, claim or solution on a problem revision. */
 export function actionEvent(
   key: TestKey,
   coordinate: string,
@@ -94,16 +94,14 @@ export function actionEvent(
   { marker, at, content = "" }: { marker?: "claim" | "patched"; at?: number; content?: string } = {},
 ): NostrEvent {
   return key.sign({
-    kind: 1111,
+    kind: marker === "claim" ? 1418 : marker ? 1419 : 1111,
     created_at: at ?? now(),
     content,
     tags: [
-      ["A", coordinate],
-      ["K", "31971"],
+      ...(marker ? [] : [["A", coordinate], ["K", "31971"], ["k", "31971"]]),
       ["a", coordinate],
       ["e", revision],
-      ["k", "31971"],
-      ...(marker ? [[marker]] : []),
+      ...(marker ? [["p", coordinate.split(":")[1]!]] : []),
     ],
   });
 }

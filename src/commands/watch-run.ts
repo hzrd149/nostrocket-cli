@@ -60,7 +60,7 @@ function describe(event: Happening): string {
     case "claim":
       return `claimed (${event.state})`;
     case "solution":
-      return `proposed a solution: ${event.content}`;
+      return `proposed a solution: ${[...event.links ?? [], event.content].filter(Boolean).join(" ")}`;
     case "comment":
       return `commented: ${event.content}`;
     case "merit-request":

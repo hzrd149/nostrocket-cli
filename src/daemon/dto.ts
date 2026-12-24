@@ -281,6 +281,7 @@ export const solutionDto = (solution: Solution, full?: boolean): SolutionDto => 
   by: npub(solution.author),
   at: solution.createdAt,
   ...body(solution.content, full, ENTRY),
+  ...(solution.links.length ? { links: solution.links } : {}),
   ...(solution.recorded ? { recorded: true } : {}),
   ...(solution.declined ? { declined: true } : {}),
 });

@@ -2,6 +2,7 @@ import type { Filter } from "applesauce-core/helpers/filter";
 import {
   ADDRESS_KIND,
   AUCTION_KIND,
+  CLAIM_KIND,
   COMMENT_KIND,
   coordinateOwner,
   DELETION_KIND,
@@ -14,6 +15,7 @@ import {
   type Reference,
   REPOSITORY_KIND,
   ROCKET_KIND,
+  SOLUTION_KIND,
 } from "../protocol/mod.ts";
 import type { Snapshot } from "./view.ts";
 
@@ -48,6 +50,10 @@ const TOPICS = {
   /** Keys whose rockets are known, or are named by a root. */
   rocketAuthors: { filter: (values: string[]): Filter => ({ kinds: [ROCKET_KIND], authors: values }), live: false },
   /** Problem coordinates: claims, solutions and comments. */
+  workflow: {
+    filter: (values: string[]): Filter => ({ kinds: [CLAIM_KIND, SOLUTION_KIND], "#a": values }),
+    live: true,
+  },
   actions: { filter: (values: string[]): Filter => ({ kinds: [COMMENT_KIND], "#A": values }), live: true },
   /** Rocket coordinates: merit requests, votes, auctions, addresses and products. */
   commerce: {
@@ -180,6 +186,7 @@ export function interestOf({ state, actions, requests, votes, auctions }: Snapsh
     ),
     rocketAuthors: take(rockets.map(coordinateOwner), MAX_AUTHORS),
     actions: problems,
+    workflow: problems,
     commerce: rockets,
     repositories,
     deletedAddresses: [...problems, ...rockets, ...repositories],
