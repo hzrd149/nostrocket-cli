@@ -25,7 +25,7 @@ import {
 } from "rxjs";
 import { type CliConfig, configuredRelays, defaultLookupRelays, loadConfig, saveConfig } from "../config.ts";
 import type { Paths } from "../paths.ts";
-import { Queue } from "../reactive.ts";
+import { aborted$, Queue } from "../reactive.ts";
 import { redact } from "../redact.ts";
 import { CliError } from "../rpc/errors.ts";
 import type { SignerExpectation } from "../rpc/protocol.ts";
@@ -55,7 +55,7 @@ import {
 import type { DaemonSession, Handlers, SessionStatus } from "./main.ts";
 import { log } from "./main.ts";
 import { sessionHandlers } from "./methods/index.ts";
-import { createPool } from "./pool.ts";
+import { createPool, reconnectOnWake } from "./pool.ts";
 import { Profiles, type ProfileTimings } from "./profiles.ts";
 import { publishEvent } from "./publish.ts";
 import type { HandlerContext } from "./server.ts";
@@ -90,6 +90,8 @@ export interface SessionAccess {
   readonly profiles: Profiles;
   /** The key writes are signed with, now and whenever it changes. Emits nothing before the signer has told its key. */
   readonly pubkey$: Observable<string | undefined>;
+  /** Serialize writes that could change each other's basis. */
+  queueWrite<T>(key: string, job: () => Promise<T>): Promise<T>;
   config(): Promise<CliConfig>;
   /** The relays reads and writes use by default: the configured ones plus the extras. */
   relays(): Promise<string[]>;
@@ -216,13 +218,13 @@ const holding = ({ active }: SignerState): Observable<never> =>
 
 /**
  * Owns the signer, relay pool and event store for one data directory. {@link start} holds the only lasting
- * subscriptions: to the queues of signer and config changes, the signer in use and the feed.
+ * subscriptions, including relay setup, write queues, signer changes, profiles and the feed.
  */
 export class Session implements DaemonSession, SessionControl {
   readonly lookup?: Lookup;
   readonly defaults?: typeof defaultLookupRelays;
   readonly wake$ = new Subject<void>();
-  readonly pool: RelayPool = createPool(this.wake$);
+  readonly pool: RelayPool = createPool();
   readonly feed: Feed;
   readonly profiles: Profiles;
   readonly #signers: SignerStore;
@@ -238,6 +240,7 @@ export class Session implements DaemonSession, SessionControl {
   /** Signer changes, one at a time: each starts from the state the last one left. */
   readonly #signerQueue = new Queue();
   readonly #configQueue = new Queue();
+  readonly #writes = new Queue();
   /** Configs saved by {@link updateConfig}. */
   readonly #saved$ = new Subject<CliConfig>();
   /** A `BehaviorSubject`, because `signer.status` must answer at once. */
@@ -301,13 +304,34 @@ export class Session implements DaemonSession, SessionControl {
     } catch (error) {
       log((error as Error).message);
     }
-    for (const running$ of [this.#signerQueue.run$, this.#configQueue.run$, this.#signer$.pipe(switchMap(holding))]) {
+    for (
+      const running$ of [
+        reconnectOnWake(this.pool, this.wake$),
+        this.#writes.run$.pipe(takeUntil(aborted$(this.#stopping.signal))),
+        this.#signerQueue.run$,
+        this.#configQueue.run$,
+        this.#signer$.pipe(switchMap(holding)),
+      ]
+    ) {
       this.#root.add(running$.subscribe());
     }
     this.#root.add(this.profiles.run$.subscribe());
     void this.#signerQueue.add(() => this.#restore());
     // Its errors belong to the reads that meet them.
     this.#root.add(this.feed.run$.pipe(retry({ delay: () => timer(RECOVER) })).subscribe());
+  }
+
+  queueWrite<T>(key: string, job: () => Promise<T>): Promise<T> {
+    const stopped = () => new CliError("DAEMON_UNAVAILABLE", "The daemon is stopping");
+    const { signal } = this.#stopping;
+    return withSignal(
+      this.#writes.add(() => {
+        if (signal.aborted) throw stopped();
+        return job();
+      }, key),
+      signal,
+      stopped,
+    );
   }
 
   async status(): Promise<SessionStatus> {

@@ -1,5 +1,5 @@
 import { RelayPool } from "applesauce-relay";
-import { map, merge, NEVER, type Observable, timer } from "rxjs";
+import { map, merge, type Observable, tap, timer } from "rxjs";
 
 /** The longest wait between attempts to reach a relay that went away. */
 const MAX_RECONNECT_DELAY = 10_000;
@@ -34,15 +34,17 @@ class RelaySocket extends WebSocket {
 /**
  * The daemon's relay pool. Subscriptions outlive any outage: they reconnect for as long as someone listens. One-shot
  * requests and publishes keep applesauce's own bounded retries.
- * `wake$` ends the wait before a relay that failed is dialed again.
  */
-export function createPool(wake$: Observable<unknown> = NEVER): RelayPool {
-  const pool = new RelayPool({
+export function createPool(): RelayPool {
+  return new RelayPool({
     WebSocket: RelaySocket,
     subscriptionReconnect: { count: Infinity, delay: (_error, attempt) => backoff(attempt), resetOnSuccess: true },
   });
-  pool.add$.subscribe((relay) =>
-    relay.reconnectTimer = (_error, attempts) => merge(backoff(attempts), wake$.pipe(map(() => 0)))
-  );
-  return pool;
+}
+
+/** RelayOptions has no reconnectTimer. Install it on each relay as the pool creates it. */
+export function reconnectOnWake(pool: RelayPool, wake$: Observable<unknown>) {
+  return pool.added$.pipe(tap((relay) => {
+    relay.reconnectTimer = (_error, attempts) => merge(backoff(attempts), wake$.pipe(map(() => 0)));
+  }));
 }

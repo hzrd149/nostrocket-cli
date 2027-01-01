@@ -403,3 +403,23 @@ Deno.test("a config file that cannot be read does not end the status stream", op
   expect(failure).toBeUndefined();
   expect(keys.at(-1)).toBe(pubkey);
 });
+
+Deno.test("session disposal releases relay setup and queued writes", options, async () => {
+  await using home = await Home.create();
+  const session = new Session(home.paths, { key: "" });
+  session.start();
+  expect(session.pool.add$.observed).toBe(true);
+  const blocked = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const first = session.queueWrite("same", async () => {
+    started.resolve();
+    await blocked.promise;
+  });
+  await started.promise;
+  const next = session.queueWrite("same", async () => "ran");
+  const results = Promise.allSettled([first, next]);
+  await session.dispose();
+  blocked.resolve();
+  expect((await results).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  expect(session.pool.add$.observed).toBe(false);
+});

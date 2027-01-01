@@ -8,8 +8,10 @@ import {
   EMPTY,
   expand,
   fromEvent,
+  groupBy,
   map,
   merge,
+  mergeMap,
   NEVER,
   type Observable,
   of,
@@ -79,13 +81,27 @@ export const unixNow = (): number => Math.floor(asyncScheduler.now() / 1000);
 export const aborted$ = (signal: AbortSignal): Observable<unknown> =>
   defer(() => signal.aborted ? of(true) : fromEvent(signal, "abort").pipe(take(1)));
 
-/** Runs jobs one at a time, in order, while {@link run$} is subscribed. */
+/** Run jobs in order per key. Separate keys can progress independently. */
 export class Queue {
-  readonly #jobs$ = new Subject<() => Promise<void>>();
-  readonly run$: Observable<unknown> = this.#jobs$.pipe(concatMap((job) => job()));
+  readonly #jobs$ = new Subject<{ key: string; run: () => Promise<void>; done: Promise<void> }>();
+  readonly run$: Observable<unknown> = this.#jobs$.pipe(
+    groupBy(({ key }) => key, {
+      // Reclaim the group when the last queued job settles. An idle timer could
+      // split a group while the signer is waiting for the user.
+      duration: (jobs) => jobs.pipe(switchMap(({ done }) => done)),
+    }),
+    mergeMap((jobs) => jobs.pipe(concatMap(({ run }) => run()))),
+  );
 
-  add<T>(job: () => Promise<T>): Promise<T> {
-    return new Promise((resolve, reject) => this.#jobs$.next(() => job().then(resolve, reject)));
+  add<T>(job: () => Promise<T>, key = ""): Promise<T> {
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    this.#jobs$.next({
+      key,
+      // Let groupBy observe this job before it can enqueue another job itself.
+      run: () => Promise.resolve().then(job).then(resolve, reject),
+      done: promise.then(() => undefined, () => undefined),
+    });
+    return promise;
   }
 }
 

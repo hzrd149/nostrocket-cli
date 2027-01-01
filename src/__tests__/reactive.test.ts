@@ -90,3 +90,70 @@ Deno.test("Queue runs one job at a time, and a failure is only its own caller's"
   expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
   expect(log).toEqual(["a starts", "a ends", "b starts", "c starts", "c ends"]);
 });
+
+Deno.test("Queue keeps a key serialized through failures and lets other keys run", async () => {
+  const queue = new Queue();
+  const running = queue.run$.subscribe();
+  try {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const log: string[] = [];
+    const a = queue.add(async () => {
+      log.push("first");
+      await first.promise;
+    }, "same");
+    const b = queue.add(async () => {
+      log.push("second");
+      started.resolve();
+      await second.promise;
+    }, "same");
+    await queue.add(async () => {
+      log.push("other");
+    }, "independent");
+    first.resolve();
+    await a;
+    await started.promise;
+    const c = queue.add(() => {
+      throw new Error("refused");
+    }, "same");
+    const d = queue.add(async () => {
+      log.push("last");
+    }, "same");
+    await queue.add(async () => {
+      log.push("other again");
+    }, "independent");
+    expect(log).toEqual(["first", "other", "second", "other again"]);
+    second.resolve();
+    await b;
+    await expect(c).rejects.toThrow("refused");
+    await d;
+    expect(log.at(-1)).toBe("last");
+  } finally {
+    running.unsubscribe();
+  }
+});
+
+Deno.test("Queue observes the newest job even when it was queued inside a job", async () => {
+  const queue = new Queue();
+  const running = queue.run$.subscribe();
+  const pending = Promise.withResolvers<void>();
+  try {
+    await queue.add(async () => {
+      void queue.add(() => pending.promise);
+    });
+    await queue.add(async () => {}, "other");
+    const log: string[] = [];
+    const last = queue.add(async () => {
+      log.push("last");
+    });
+    await queue.add(async () => {
+      log.push("other");
+    }, "other");
+    pending.resolve();
+    await last;
+    expect(log).toEqual(["other", "last"]);
+  } finally {
+    running.unsubscribe();
+  }
+});

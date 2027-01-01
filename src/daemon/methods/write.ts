@@ -5,7 +5,7 @@
 import { type NostrEvent, verifyEvent } from "applesauce-core/helpers/event";
 import type { Filter } from "applesauce-core/helpers/filter";
 import { getInboxes, getOutboxes } from "applesauce-core/helpers/mailboxes";
-import { concatMap, groupBy, lastValueFrom, mergeMap, Subject, timer } from "rxjs";
+import { lastValueFrom, timer } from "rxjs";
 import {
   DELETION_KIND,
   PROBLEM_KIND,
@@ -106,25 +106,6 @@ export function writing(handlers: Handlers): Handlers {
   }])) as Handlers;
 }
 
-/** Runs jobs with the same key one after another, and others side by side. */
-class Lanes {
-  readonly #jobs$ = new Subject<{ key: string; run: () => Promise<void> }>();
-
-  constructor() {
-    // Lives as long as the session. A lane costs a few bytes, so none is ever closed.
-    this.#jobs$.pipe(
-      groupBy(({ key }) => key),
-      mergeMap((lane$) => lane$.pipe(concatMap(({ run }) => run()))),
-    ).subscribe();
-  }
-
-  run<T>(key: string, job: () => Promise<T>): Promise<T> {
-    return new Promise((resolve, reject) => this.#jobs$.next({ key, run: () => job().then(resolve, reject) }));
-  }
-}
-
-const lanes = new WeakMap<SessionAccess, Lanes>();
-
 /** What a write is going to do, worked out from fresh state. */
 export interface Plan {
   template: UnsignedTemplate;
@@ -208,10 +189,7 @@ export class Write {
 
   /** Run `job` when no other write with this key runs, so it builds on what the last one published. */
   lane<T>(key: string, job: () => Promise<T>): Promise<T> {
-    if (this.params.dryRun) return job();
-    const own = lanes.get(this.session) ?? new Lanes();
-    lanes.set(this.session, own);
-    return own.run(key, job);
+    return this.params.dryRun ? job() : this.session.queueWrite(key, job);
   }
 
   /**
