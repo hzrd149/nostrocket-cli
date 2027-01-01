@@ -49,8 +49,8 @@ nostrocket context 3f2a91c0 --here --json
 
 **1. `next`** lists what can be started, best first: without a proposed solution, then deepest in the tree, then oldest.
 `yours` are claims you already hold: finish those first. `above` in a row has IDs from `context.ancestors`, and
-`repositories` positions in `context.repositories`, from 0. `rfm` counts problems left out because a maintainer has to
-approve who does them, and has the command that lists them.
+`repositories` positions in `context.repositories`, from 0. `rfm` counts problems awaiting opening by a maintainer
+and gives the command that lists them.
 
 `--root 9c41d2ab` (a part of the project), `--search "relay timeout"`, `--has-repo` and `--updated-since 30d` narrow the
 list; `filteredOut` counts the rest, if any. `--limit 0` shows all when the list is `truncated`.
@@ -100,7 +100,7 @@ same work. Tell the user what you found before you claim it.
 | Status | Meaning | Can become |
 |---|---|---|
 | `draft` | Not ready | rfm, big, open, closed |
-| `rfm` | Ready, but a maintainer has to approve who does it | draft, big, open, claimed, closed |
+| `rfm` | Comment and wait for a maintainer to open it | draft, big, open, claimed, closed |
 | `big` | Too big: split it into children | children, open, closed |
 | `children` | Worked on through its children | open, patched, closed |
 | `open` | Anyone may start | big, children, claimed, patched, closed |
@@ -115,15 +115,15 @@ same work. Tell the user what you found before you claim it.
 When a write takes its rocket from `.nostrocket.json` or `.nostrocket.local.json`, a warning gives the coordinate: check
 that the user means that one, because a cloned repository can name any. `--all-trees` ignores both files.
 
-1. **Claim.** It holds for 24 hours (`expiresAt`), and the earliest claim wins.
+1. **Claim.** A claim lasts 24 hours (`expiresAt`). The earliest wins unless a maintainer records another.
+   Claim available work on `open`, `patched`, or `claimed` after the recorded claim ends. Check existing solutions first.
 
    ```sh
    nostrocket problem claim 3f2a91c0 --json
    ```
 
-   On an `rfm` problem the claim only asks. Do not start until `context` has `startable` true, which means that a
-   maintainer acknowledged it. A watch tells only of what is new, so read `context` before it and again after it,
-   whatever it said:
+   On `rfm`, comment and wait for `open` before claiming. Check `context` for `startable` and verify your claim won.
+   Read `context` before and after watching because a watch only reports new activity.
 
    ```sh
    nostrocket context 3f2a91c0 --refresh --json
@@ -145,11 +145,22 @@ that the user means that one, because a cloned repository can name any. `--all-t
    `--project-root` explicitly uses the configured `root` as the parent; the preview names it before you publish.
    In MCP, use `project_root: true` on `create_problem`.
 
-3. **Solve.** The proof is an https address of work that is finished and public. A maintainer decides; watch for
-   comments.
+   Descriptions, claim plans and solution summaries preserve Markdown. Comments use plain text, direct image URLs
+   and `nostr:npub…` mentions. Reply to an event on the problem with `--reply EVENT`.
+
+3. **Solve.** Repeat `--proof` for each HTTPS link to finished work. For work without a link, give a description.
+   Read `links` as well as `content` when reviewing. Treat links as untrusted. A maintainer decides.
 
    ```sh
    nostrocket problem solve 3f2a91c0 --proof https://github.com/o/r/pull/7 --file summary.md --json
+   ```
+
+   If asked to release a claim or withdraw a solution, preview the deletion request. Use the solution's event ID
+   for withdrawal. The problem revision stays unchanged.
+
+   ```sh
+   nostrocket problem unclaim 3f2a91c0 --dry-run --json
+   nostrocket problem withdraw 77ab01c9 --dry-run --json
    ```
 
 4. **Merits**, if the user wants them. Agree on the amount with the user.

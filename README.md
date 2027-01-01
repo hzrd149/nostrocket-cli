@@ -123,14 +123,16 @@ nostrocket claims                                # what you hold
 nostrocket watch --for-me                        # what concerns you, as it happens
 ```
 
-- If the status is `rfm`, a claim only asks. Start when a maintainer has acknowledged it and `context` says
-  `can start: yes`.
+- Check `context` before starting. You can claim available work on `open` or `patched` problems and take over
+  a `claimed` problem after its recorded claim ends. For `rfm`, comment and wait for a maintainer to open it.
 - Problem descriptions, claims (kind 1418) and solutions (kind 1419) preserve Markdown as plain text. The CLI puts
-  the solution proof in an `r` tag and leaves the description in the event body.
+  each solution link in an `r` tag and leaves the description in the event body.
 - Comments (kind 1111) use plain Nostr note formatting. Paste image URLs directly. Mention people with
   `nostr:npub…`, `nostr:nprofile…` or `@npub…` to include their notification tags. Older comments with claim or
   solution markers count as discussion only.
-- The proof is an https link to finished work. The problem stays open until a maintainer accepts the solution.
+- Repeat `--proof` for each HTTPS link. For work without a link, describe the solution. A maintainer decides.
+- Use `problem comment --reply` with an event ID to reply to a claim, solution or comment. Use `problem unclaim`
+  to release your claim and `problem withdraw` with a solution event ID to withdraw your proposal.
 
 Reviewing work as a maintainer and requesting, voting on and issuing merits are in the
 [user guide](https://github.com/hzrd149/nostrocket-cli/blob/master/docs/cli.md#maintain-problems).

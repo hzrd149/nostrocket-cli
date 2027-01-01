@@ -71,7 +71,7 @@ a9d9a5b2  Routstr  4                 1         Reasoning effort — a harness's 
 ```
 
 `next` lists what can be started now: problems without a proposed solution first, then the deepest in the tree, then
-the oldest. It also says how many `rfm` problems it left out, where a maintainer approves who does the work. In JSON,
+the oldest. It also says how many `rfm` problems it left out, which need a maintainer to open them. In JSON,
 `unvouched` counts open children added by outsiders; they do not hold a problem up. From there:
 
 ```sh
@@ -273,8 +273,9 @@ accepted by: ws://127.0.0.1:38623/
 next:        nostrocket problem solve 1821b3dff41a… --proof URL
 ```
 
-If the status is `rfm`, a maintainer has to approve who does the work, and a claim only asks. Wait until a maintainer
-acknowledges it and `nostrocket context 1821b3df` says `can start: yes`.
+Check `nostrocket context 1821b3df` before starting. A maintainer's acknowledgement gives a claim priority without
+extending the 24 hours. Available work includes `open` and `patched` problems and those whose recorded claim has
+ended. For `rfm`, comment and wait until a maintainer opens the problem.
 
 **2. Talk about it, or split it.** Text can also come from `--file` or `--stdin`. Titles have at most 140 characters,
 and paragraphs of a description 560; comments have no such limit.
@@ -284,13 +285,27 @@ nostrocket problem comment 1821b3df "The list is read from a file now."
 nostrocket problem create "Relay list has no order" --parent 1821b3df --description "The fastest relay should be first."
 ```
 
-**3. Propose the solution**, with a link to the finished work.
+Use plain text in comments. Paste image URLs directly and mention people with `nostr:npub…` or `nostr:nprofile…`.
+Add `--reply EVENT` to target a claim, solution or comment on this problem.
+
+**3. Propose the solution.** Use Markdown in problem descriptions, claims and solutions. Repeat `--proof` for each
+HTTPS link to finished work. If there is no link, supply a description.
 
 ```sh
 nostrocket problem solve 1821b3df --proof https://example.com/relays/pull/7
 ```
 
-The problem stays `open` until a maintainer decides. `nostrocket claims` lists what you hold.
+Publishing a solution leaves the problem status unchanged. A maintainer decides whether to accept it.
+`nostrocket claims` lists your running claims. To give one up or withdraw your own proposed solution, use a
+deletion request. A relay may retain a copy. These requests leave the problem revision unchanged.
+
+```sh
+nostrocket problem unclaim 1821b3df --dry-run
+nostrocket problem withdraw 77ab01c9 --dry-run
+```
+
+Use the solution event ID from `problem show` for withdrawal. If you have several claims on one problem, specify
+`--claim EVENT`. Omit `--dry-run` to publish.
 
 ## Maintain problems
 
@@ -376,6 +391,10 @@ A separate identity is safer: add `--profile bot` at the end, after setting up t
 keys, signer setup or settings. To vote or issue merits, the agent has to pass on a code that belongs to exactly that
 action, and is told to show you the summary first. The server cannot check that it really did, so keep your client's own
 approval prompts on for these tools.
+
+Use `list_claims` for claim history, `comment_on_problem` with `reply` for threaded discussion, and
+`propose_solution` with a single HTTPS URL or a list in `proof`. For text-only solutions, provide `text` alone.
+The write tools include `release_claim` and `withdraw_solution`. Use `dry_run` to preview the request.
 
 ### Skill
 
