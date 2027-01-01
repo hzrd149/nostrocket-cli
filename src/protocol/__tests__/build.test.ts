@@ -206,6 +206,13 @@ Deno.test("workflow: comments, claims and solutions refer to the head", () => {
   const proof = "https://example.com/pr/1";
   const solved = buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", proof, text: "Done" }, 20);
   expect([solved.content, solved.tags.at(-1)]).toEqual(["Done", ["r", proof]]);
+  const more = "https://example.com/work";
+  const multi = buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", proof: [proof, more, proof] }, 20);
+  expect(multi.tags.filter(([name]) => name === "r")).toEqual([["r", proof], ["r", more]]);
+  const plain = buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", text: "**Done**" }, 20);
+  expect(plain.content).toBe("**Done**");
+  expect(plain.tags.some(([name]) => name === "r")).toBe(false);
+  expectCode("BAD_REQUEST", () => buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched" }, 20));
   for (const bad of ["javascript:alert(1)", "nope", "http://example.com/pr/1", "https://u:p@example.com"]) {
     expectCode("BAD_REQUEST", () => buildWorkflowEvent(state, LEAF, OUTSIDER, { type: "patched", proof: bad }, 20));
   }

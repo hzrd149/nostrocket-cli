@@ -400,12 +400,25 @@ export function buildRevision(
 export type WorkflowInput =
   | { type: "comment"; text: string }
   | { type: "claim"; text?: string }
-  | { type: "patched"; proof: string; text?: string };
+  | { type: "patched"; proof?: string | string[]; text?: string };
 
 const WORKFLOW_ACTION = { comment: "comment", claim: "claim", patched: "solve" } as const satisfies Record<
   WorkflowInput["type"],
   ProblemActionName
 >;
+
+/** Normalize work links once for both the event and retry comparisons. */
+export function solutionLinks(proof?: string | string[]): string[] {
+  const links = new Set<string>();
+  for (const raw of proof === undefined ? [] : Array.isArray(proof) ? proof : [proof]) {
+    const link = raw.trim();
+    const url = URL.parse(link);
+    if (url?.protocol !== "https:" || /\s/.test(link)) throw bad("Proof must be an https URL.");
+    if (url.username || url.password) throw bad("Proof must not contain a username or password.");
+    links.add(link);
+  }
+  return [...links];
+}
 
 /** A comment, claim or proposed solution on the current revision. Pass the effective claim so a claim can be refused. */
 export function buildWorkflowEvent(
@@ -428,10 +441,9 @@ export function buildWorkflowEvent(
   let content = input.text ?? "";
   if (input.type === "comment" && !content.trim()) throw bad("A comment needs text.");
   if (input.type === "claim" && !content) content = "Claiming this problem.";
-  if (input.type === "patched") {
-    const url = URL.parse(input.proof.trim());
-    if (url?.protocol !== "https:") throw bad("Proof must be an https URL.");
-    if (url.username || url.password) throw bad("Proof must not contain a username or password.");
+  const links = input.type === "patched" ? solutionLinks(input.proof) : [];
+  if (input.type === "patched" && !links.length && !content.trim()) {
+    throw bad("Describe the solution or provide a proof link.");
   }
   const relay = originRelay(node);
   if (input.type !== "comment") {
@@ -444,7 +456,7 @@ export function buildWorkflowEvent(
         ["e", head.id, relay, head.author],
         ["p", node.owner, relay],
         ...(head.author === node.owner ? [] : [["p", head.author, relay]]),
-        ...(input.type === "patched" ? [["r", input.proof.trim()]] : []),
+        ...links.map((link) => ["r", link]),
       ],
     };
   }
