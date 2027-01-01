@@ -17,7 +17,9 @@ import {
   isTied,
   MERIT_REQUEST_KIND,
   pendingClaims,
+  permissions,
   PROBLEM_KIND,
+  type ProblemActionName,
   type ProblemNode,
   type ProblemState,
   type Reference,
@@ -29,7 +31,7 @@ import {
 import { unixNow } from "../../reactive.ts";
 import { cleanLine } from "../../redact.ts";
 import { CliError } from "../../rpc/errors.ts";
-import { candidates, isoTime, npub, oneLine, settleCommands, UNRESOLVED } from "../dto.ts";
+import { candidates, isoTime, npub, oneLine, settable, settleCommands, UNRESOLVED, whoMay } from "../dto.ts";
 import type { Snapshot } from "../view.ts";
 
 const TITLE_LIMIT = 140;
@@ -442,3 +444,31 @@ export function meritDoubts(
 
 /** Doubts as the end of a summary, for whoever has to confirm it. */
 export const cautions = (doubts: readonly string[]): string => doubts.length ? `. Caution: ${doubts.join("; ")}` : "";
+
+/** Throw unless `author` may do this, saying what else it could do. */
+export function assertMay(
+  snapshot: Snapshot,
+  node: ReturnType<typeof settled>,
+  author: string,
+  action: ProblemActionName,
+): string | undefined {
+  const claim = effectiveClaim(node, snapshot.actions, unixNow());
+  const { nextStatuses, roles, actions } = permissions(snapshot.state, node, author, claim);
+  const permission = actions[action];
+  if (permission.allowed) return permission.note;
+  const { code, reason } = permission;
+  const possible = settable(snapshot, node, nextStatuses, unixNow());
+  const hint = code === "INVALID_TRANSITION" && possible.length
+    ? `This key can set: ${possible.join(", ")}. See \`nostrocket context ${node.problemId}\`.`
+    : `\`nostrocket context ${node.problemId}\` shows what this key may do.`;
+  throw new CliError(code, reason, hint, {
+    problem: node.coordinate,
+    status: node.head.status,
+    key: npub(author),
+    roles: roles.filter((role) => role !== "none"),
+    ...(code === "PERMISSION"
+      ? { may: action === "maintainers" ? { owner: npub(node.owner) } : whoMay(snapshot, node) }
+      : {}),
+    ...(claim ? { claim: { id: claim.eventId, by: npub(claim.claimant), expiresAt: claim.expiresAt } } : {}),
+  });
+}

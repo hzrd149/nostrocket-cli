@@ -1,13 +1,8 @@
-import { sameCommentParent } from "../../protocol/comments.ts";
-import { setShortTextContent } from "applesauce-core/operations/content";
 import {
   buildChildProblem,
   buildRevision,
   buildRootProblem,
-  buildWorkflowEvent,
   type ChildStatus,
-  CLAIM_KIND,
-  CLAIM_SECONDS,
   claimsBy,
   createProblemId,
   DELETION_KIND,
@@ -25,7 +20,6 @@ import {
   openChildren,
   parseProblem,
   pendingClaims,
-  permissions,
   PROBLEM_KIND,
   PROBLEM_STATUSES,
   type ProblemActionName,
@@ -38,7 +32,6 @@ import {
   solutions,
   STATUS_TRANSITIONS,
   waitingSolutions,
-  type WorkflowInput,
 } from "../../protocol/mod.ts";
 import { unixNow } from "../../reactive.ts";
 import { CliError } from "../../rpc/errors.ts";
@@ -49,34 +42,25 @@ import { parseKey } from "../resolve.ts";
 import type { HandlerContext } from "../server.ts";
 import type { SessionAccess } from "../session.ts";
 import { chooseRevision, type Snapshot } from "../view.ts";
-import { type Landed, type Plan, RECENT, superseded, tied, UNSIGNED, Write } from "./write.ts";
+import { RECENT, superseded, tied, UNSIGNED, Write } from "./write.ts";
 import {
   assertExpectedHead,
+  assertMay,
   bitcoinBlock,
   byId,
   crossed,
   deletionQuestions,
   inQuotes,
-  markdown,
   paragraphs,
   problemContext,
   problemQuestions,
   repository,
-  requiredText,
   settled,
   showCommand,
   titled,
   titleText,
   unsettled,
 } from "./write-input.ts";
-
-/**
- * The command that waits for the next thing to happen to a problem, and ends. `since` is when the wait began: what
- * arrived before the command runs is told too.
- */
-const waitFor = (problemId: string, since: number, type?: string) =>
-  `nostrocket watch --problem ${problemId}${type ? ` --type ${type}` : ""} --cursor problem-${problemId.slice(0, 12)}` +
-  `${type ? `-${type}` : ""} --since ${since} --once --timeout 10m --json`;
 
 type Settled = ReturnType<typeof settled>;
 type OneProblem = WriteOptions & { ref: string };
@@ -115,29 +99,6 @@ const meaning = ({ tags, content }: Pick<NostrEvent, "tags" | "content">, proble
       tag.map((value, at) => at === 2 && /^[aep]$/i.test(tag[0]) ? "" : value.replaceAll(problemId, "itself"))
     ),
   ]);
-
-/** Throw unless `author` may do this, saying what else it could do. */
-function assertMay(snapshot: Snapshot, node: Settled, author: string, action: ProblemActionName): string | undefined {
-  const claim = effectiveClaim(node, snapshot.actions, unixNow());
-  const { nextStatuses, roles, actions } = permissions(snapshot.state, node, author, claim);
-  const permission = actions[action];
-  if (permission.allowed) return permission.note;
-  const { code, reason } = permission;
-  const possible = settable(snapshot, node, nextStatuses, unixNow());
-  const hint = code === "INVALID_TRANSITION" && possible.length
-    ? `This key can set: ${possible.join(", ")}. See \`nostrocket context ${node.problemId}\`.`
-    : `\`nostrocket context ${node.problemId}\` shows what this key may do.`;
-  throw new CliError(code, reason, hint, {
-    problem: node.coordinate,
-    status: node.head.status,
-    key: npub(author),
-    roles: roles.filter((role) => role !== "none"),
-    ...(code === "PERMISSION"
-      ? { may: action === "maintainers" ? { owner: npub(node.owner) } : whoMay(snapshot, node) }
-      : {}),
-    ...(claim ? { claim: { id: claim.eventId, by: npub(claim.claimant), expiresAt: claim.expiresAt } } : {}),
-  });
-}
 
 /**
  * What the next revision by `author` builds on: the head, or the tied revision that `expect` names. The right to settle
@@ -468,132 +429,6 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
     return [...new Set(chosen)].map(({ eventId, author }) => ({ eventId, author }));
   }
 
-  /** Publish a comment, claim or solution. */
-  async function act(
-    params: OneProblem,
-    ctx: HandlerContext,
-    input: WorkflowInput,
-  ): Promise<WriteOutcome> {
-    const write = await Write.begin(session, params, ctx);
-    const { coordinate, owner, head: seen } = await write.reader.problem(params.ref);
-    return await write.lane(coordinate, async () => {
-      const questions = (snapshot: Snapshot) => [
-        ...problemQuestions(snapshot, [coordinate]),
-        ...deletionQuestions(
-          [write.author],
-          (snapshot.actions.get(coordinate) ?? []).flatMap((action) =>
-            action.author === write.author && action.createdAt > unixNow() - CLAIM_SECONDS ? action.id : []
-          ),
-        ),
-      ];
-      const reply = input.type === "comment" ? input.reply : undefined;
-      const target = reply &&
-        write.snapshot.actions.get(coordinate)?.find(({ id }) => id.startsWith(reply.trim().toLowerCase()));
-      const refresh = () =>
-        write.refresh(questions, {
-          minor: (snapshot) =>
-            problemContext(snapshot, coordinate, { claims: input.type !== "comment", replies: reply !== undefined }),
-          people: [owner, ...seen ? [seen.author] : [], ...target ? [target.author] : []],
-        });
-      await refresh();
-      const { snapshot, author } = write;
-      const node = settled(snapshot, coordinate);
-      const { head, problemId } = node;
-      const now = unixNow();
-      const holder = effectiveClaim(node, snapshot.actions, now);
-      const mine = (snapshot.actions.get(coordinate) ?? []).filter((action) =>
-        action.author === author && action.type === input.type
-      );
-      const held = input.type === "claim" && holder && !holder.expired && holder.claimant === author
-        ? holder.eventId
-        : undefined;
-      const parent = reply === undefined
-        ? undefined
-        : byId(snapshot.actions.get(coordinate) ?? [], reply, ({ id }) => id, "event", showCommand(coordinate));
-      const note = held ? undefined : assertMay(
-        snapshot,
-        node,
-        author,
-        input.type === "patched" ? "solve" : input.type,
-      );
-      const createdAt = input.type === "claim" ? now : Math.max(now, head.createdAt);
-      let template = held
-        ? mine.find(({ id }) => id === held)?.event ?? { kind: CLAIM_KIND, created_at: now, content: "", tags: [] }
-        : buildWorkflowEvent(snapshot.state, coordinate, author, input, createdAt, holder, parent);
-      if (input.type === "comment") template = await setShortTextContent(template.content)(template);
-      const links = template.tags.filter(([name]) => name === "r").map(([, value]) => value);
-      // The same words again within the hour are a retry. A solution counts only against the revision it was made for.
-      const existing = held ??
-        (input.type === "claim"
-          ? undefined
-          : mine.find((action) =>
-            action.event.content === template.content && action.createdAt > now - RECENT &&
-            (input.type === "comment"
-              ? sameCommentParent(action.event, template)
-              : action.references.includes(head.id) && action.links.length === links.length &&
-                action.links.every((value, i) => value === links[i]))
-          )?.id);
-      const claimed = mine.find(({ id }) => id === held)?.createdAt ?? createdAt;
-      /** How this key's claim stands, and what follows from it. */
-      const standingOf = (now: Snapshot, id: string): Landed => {
-        const current = now.state.problems.get(coordinate) ?? node;
-        const winner = effectiveClaim(current, now.actions, unixNow());
-        const state = claimsBy(now.state, now.actions, author, unixNow()).find((it) => it.eventId === id)?.state;
-        if (winner && !winner.expired && winner.claimant !== author) {
-          const holder = npub(winner.claimant);
-          return {
-            warning: `an earlier claim by ${holder} wins; do not start on it`,
-            subject: { claimState: state ?? "outcompeted", holder, expiresAt: undefined, next: "nostrocket next" },
-          };
-        }
-        return { subject: state ? { claimState: state } : {} };
-      };
-      const plan: Plan = {
-        template,
-        summary: { comment: "Comment on", claim: "Claim", patched: "Propose a solution for" }[input.type] +
-          ` ${titled(node)}`,
-        subject: {
-          problem: coordinate,
-          status: head.status,
-          ...(input.type === "claim" ? { expiresAt: claimed + CLAIM_SECONDS } : {}),
-          ...(existing
-            ? {
-              note: input.type === "claim"
-                ? "You had already claimed it."
-                : `You had already said exactly this in the last hour${
-                  input.type === "comment" ? "" : ", about this revision"
-                }.`,
-            }
-            : note
-            ? { note }
-            : {}),
-          ...(input.type === "claim"
-            ? { next: `nostrocket problem solve ${problemId} --proof URL` }
-            : input.type === "patched"
-            ? { next: waitFor(problemId, (mine.find(({ id }) => id === existing)?.createdAt ?? createdAt) + 1) }
-            : {}),
-          ...(held ? standingOf(snapshot, held).subject : {}),
-        },
-        checks: [
-          `${head.id} by ${npub(head.author)} is the current revision`,
-          `${npub(author)} may do this while the problem is ${head.status}`,
-        ],
-        ...(existing ? { existing } : {}),
-        retry: input.type === "claim" ? "safe" : "check-first",
-        check: (id) => `nostrocket problem show ${id} --refresh`,
-        still: (now) => {
-          const current = settled(now, coordinate);
-          if (input.type === "comment") return;
-          if (current.head.id !== head.id) assertExpectedHead(head.id, current.head, showCommand(coordinate));
-          assertMay(now, current, author, input.type === "patched" ? "solve" : "claim");
-        },
-        ...(input.type === "claim" ? { reask: refresh } : {}),
-        landed: (now, id) => input.type === "claim" ? standingOf(now, id) : undefined,
-      };
-      return await write.commit(plan);
-    });
-  }
-
   return {
     "problem.create": async (params, ctx) => {
       const title = titleText(params.title);
@@ -838,20 +673,6 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
         },
       });
     },
-
-    "problem.claim": (params, ctx) => act(params, ctx, { type: "claim", text: markdown(params.text, "Text") }),
-
-    "problem.solve": (params, ctx) => {
-      const proof = params.proof;
-      if (
-        proof !== undefined && typeof proof !== "string" &&
-        (!Array.isArray(proof) || !proof.every((link) => typeof link === "string"))
-      ) throw bad("Proof must be an HTTPS link or a list of links");
-      return act(params, ctx, { type: "patched", proof, text: markdown(params.text, "Text") });
-    },
-
-    "problem.comment": (params, ctx) =>
-      act(params, ctx, { type: "comment", reply: params.reply, text: requiredText(params.text, "Comment") }),
 
     "problem.ackClaim": (params, ctx) =>
       revise(params, ctx, {
