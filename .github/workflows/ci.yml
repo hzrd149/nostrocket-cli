@@ -39,7 +39,7 @@ jobs:
           - { runner: ubuntu-latest, os: linux, arch: x64 }
           - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
           - { runner: macos-15-intel, os: darwin, arch: x64 }
-          - { runner: macos-15, os: darwin, arch: arm64 }
+          - { runner: macos-26, os: darwin, arch: arm64 }
     name: build (${{ matrix.os }}-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -64,7 +64,7 @@ jobs:
           - { runner: ubuntu-latest, system: x86_64-linux }
           - { runner: ubuntu-24.04-arm, system: aarch64-linux }
           - { runner: macos-15-intel, system: x86_64-darwin }
-          - { runner: macos-15, system: aarch64-darwin }
+          - { runner: macos-26, system: aarch64-darwin }
     name: nix (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
