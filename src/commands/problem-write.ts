@@ -169,8 +169,7 @@ export const maintainers = {
 };
 
 export const claim = writeCommand(
-  "Claim a problem for 24 hours, so others leave it alone. The earliest claim wins.\n\nOn an rfm problem a claim is a " +
-    "request: wait until a maintainer acknowledges it before starting.",
+  "Claim available work for 24 hours. On an rfm problem, comment and wait for open.",
 )
   .arguments("<problem:string> [text:string]")
   .option("--file <path:string>", `What you plan to do. ${TEXT_FILE}`)
@@ -184,9 +183,13 @@ export const claim = writeCommand(
 
 export const solve = writeCommand("Propose a solution. A maintainer decides whether it solves the problem.")
   .arguments("<problem:string> [text:string]")
-  .option("--proof <url:string>", "https address of the work: a merged change, a release, a document.", {
-    required: true,
-  })
+  .option(
+    "--proof <url:string>",
+    "HTTPS link to the work (repeat for each link). Give a description if there is no link.",
+    {
+      collect: true,
+    },
+  )
   .option("--file <path:string>", `How it solves the problem. ${TEXT_FILE}`)
   .option("--stdin", `How it solves the problem. ${TEXT_STDIN}`)
   .example("With a pull request", "nostrocket problem solve 3f2a91c0 --proof https://github.com/o/r/pull/7 --json")
@@ -197,6 +200,7 @@ export const solve = writeCommand("Propose a solution. A maintainer decides whet
   .action(async (options, ref, given) => {
     const { file, stdin, proof } = options;
     const text = await longText({ given, file, stdin });
+    if (!proof?.length && !text?.trim()) throw usage("Describe the solution or give --proof URL");
     await runWrite(options, (rpc) => rpc.call("problem.solve", { ...writeParams(options), ref, proof, text }));
   });
 
@@ -206,6 +210,7 @@ export const comment = writeCommand(
   .arguments("<problem:string> [text:string]")
   .option("--file <path:string>", TEXT_FILE)
   .option("--stdin", TEXT_STDIN)
+  .option("--reply <event:string>", "Reply to a claim, solution or comment by event ID or unique prefix.")
   .example("Short", 'nostrocket problem comment 3f2a91c0 "This also happens over Tor." --json')
   .example("From stdin", "git log -1 --format=%B | nostrocket problem comment 3f2a91c0 - --json")
   .example("Text with a dash", 'nostrocket problem comment 3f2a91c0 -- "--json prints nothing here"')
@@ -213,7 +218,10 @@ export const comment = writeCommand(
     const { file, stdin } = options;
     const text = await longText({ given, file, stdin });
     if (text === undefined) throw usage("Give the comment as an argument, with --file or with --stdin");
-    await runWrite(options, (rpc) => rpc.call("problem.comment", { ...writeParams(options), ref, text }));
+    await runWrite(
+      options,
+      (rpc) => rpc.call("problem.comment", { ...writeParams(options), ref, reply: options.reply, text }),
+    );
   });
 
 export const ackClaim = writeCommand(

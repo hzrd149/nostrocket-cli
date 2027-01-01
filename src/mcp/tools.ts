@@ -126,10 +126,17 @@ const TOOLS: Tool[] = [
     },
   }),
   tool({
+    name: "list_claims",
+    description: "Running claims for you or another key. Use all for history.",
+    methods: ["problem.claims"],
+    input: { key: z.string().optional(), all: z.boolean().optional(), coordinates, limit: limit(50), refresh },
+    run: (input, ctx) => ctx.call("problem.claims", input),
+  }),
+  tool({
     name: "next_problems",
     description:
       "Problems that can be started now, best first: no solution proposed, then deepest in the tree, then oldest. Finish " +
-      "your own running claims (`yours`) first. `rfm` counts those left out: a maintainer approves who does them.",
+      "your own running claims (`yours`) first. `rfm` counts those left out: comment until open.",
     methods: ["problem.next"],
     input: {
       rocket,
@@ -351,20 +358,34 @@ const TOOLS: Tool[] = [
   }),
   tool({
     name: "claim_problem",
-    description:
-      "Claim a problem for 24 hours. The earliest claim wins. On an rfm problem this only asks: wait until a maintainer " +
-      "acknowledges it before you start.",
+    description: "Claim available work for 24 hours. For rfm, comment and wait for open.",
     methods: ["problem.claim"],
     input: { problem, text: text.describe("What you plan to do").optional(), dry_run },
     run: ({ problem: ref, text, dry_run: dryRun }, ctx) => ctx.call("problem.claim", { ref, text, dryRun }),
   }),
   tool({
+    name: "release_claim",
+    description: "Request deletion of your claim. Specify its ID if ambiguous.",
+    methods: ["problem.unclaim"],
+    replaces: true,
+    input: { problem, claim: z.string().optional(), dry_run },
+    run: ({ problem: ref, claim, dry_run: dryRun }, ctx) => ctx.call("problem.unclaim", { ref, claim, dryRun }),
+  }),
+  tool({
+    name: "withdraw_solution",
+    description: "Request deletion of your solution by event ID or prefix.",
+    methods: ["problem.withdraw"],
+    replaces: true,
+    input: { solution: z.string(), dry_run },
+    run: ({ solution, dry_run: dryRun }, ctx) => ctx.call("problem.withdraw", { solution, dryRun }),
+  }),
+  tool({
     name: "propose_solution",
-    description: "Say that a problem is solved, with proof. A maintainer decides.",
+    description: "Describe the solution in Markdown or link finished work. Include each work URL in proof.",
     methods: ["problem.solve"],
     input: {
       problem,
-      proof: z.string().describe("https address of the finished work"),
+      proof: z.union([z.string(), z.array(z.string())]).describe("HTTPS link(s)").optional(),
       text: text.optional(),
       dry_run,
     },
@@ -372,10 +393,11 @@ const TOOLS: Tool[] = [
   }),
   tool({
     name: "comment_on_problem",
-    description: "Comment on a problem, in public.",
+    description: "Public plain text with image URLs and nostr: mentions. Reply by event ID or prefix.",
     methods: ["problem.comment"],
-    input: { problem, text, dry_run },
-    run: ({ problem: ref, text, dry_run: dryRun }, ctx) => ctx.call("problem.comment", { ref, text, dryRun }),
+    input: { problem, text, reply: z.string().optional(), dry_run },
+    run: ({ problem: ref, text, reply, dry_run: dryRun }, ctx) =>
+      ctx.call("problem.comment", { ref, text, reply, dryRun }),
   }),
   tool({
     name: "create_problem",

@@ -185,7 +185,7 @@ Deno.test("edit, status, move and maintainers revise the head and nothing else",
 });
 
 Deno.test(
-  "rfm: a claim is a request until a maintainer acknowledges it; several solutions need a choice",
+  "rfm needs opening before claiming; several solutions need a choice",
   LOOSE,
   async () => {
     const w = world();
@@ -195,10 +195,11 @@ Deno.test(
     await using maintainer = await Person.create([relay], { key: w.maintainer });
     const ref = "bbbb2";
     expect((await maintainer.fails("problem.ackClaim", { ref })).code).toBe("NOT_FOUND");
+    expect((await first.fails("problem.claim", { ref })).code).toBe("INVALID_TRANSITION");
+    await maintainer.write("problem.status", { ref, status: "open" });
     const claim = await first.write("problem.claim", { ref, text: "Mine" });
-    expect(claim.note).toContain("Wait for a maintainer");
     expect(await first.write("problem.claim", { ref })).toMatchObject({ id: claim.id, unchanged: true });
-    await second.write("problem.claim", { ref });
+    expect((await second.fails("problem.claim", { ref })).code).toBe("CONFLICT");
     expect((await first.fails("problem.ackClaim", { ref })).code).toBe("PERMISSION");
     const acknowledged = await maintainer.write("problem.ackClaim", { ref, claim: claim.id });
     expect(acknowledged.status).toBe("claimed");

@@ -3,6 +3,7 @@ import { naddrEncode } from "applesauce-core/helpers/pointers";
 import {
   ancestorOwners,
   ancestors,
+  claimableStatus,
   comments,
   type EffectiveClaim,
   effectiveClaim,
@@ -12,7 +13,6 @@ import {
   type MeritRequest,
   openChildren,
   pendingClaims,
-  type Permission,
   permissions,
   PROBLEM_KIND,
   type ProblemAction,
@@ -114,15 +114,9 @@ export const UNRESOLVED = {
   "deleted": "every revision was deleted by its author",
 };
 
-/** Whether a key has the problem and may work on it: its claim won, or a maintainer recorded it, and it still runs. */
-const holds = (snapshot: Snapshot, node: ProblemNode, now: number, key: string | undefined): boolean => {
-  const claim = effectiveClaim(node, snapshot.actions, now);
-  return claim !== undefined && claim.claimant === key && !claim.expired;
-};
-
-/** Whether `me` can work on a problem now: anybody can when nothing is in the way, and so can who holds it. */
+/** Reuse the same claimable statuses and active holder as the protocol. */
 export const startable = (snapshot: Snapshot, node: ProblemNode, now: number, me: string | undefined): boolean =>
-  (node.head?.status === "open" || holds(snapshot, node, now, me)) && !blockers(snapshot, node, now, me).length;
+  !!node.head && claimableStatus(node.head.status) && !blockers(snapshot, node, now, me).length;
 
 /** Why nobody, or not `me`, can start on a problem, beyond a status that says so itself. */
 export function blockers(snapshot: Snapshot, node: ProblemNode, now: number, me?: string): string[] {
@@ -132,26 +126,22 @@ export function blockers(snapshot: Snapshot, node: ProblemNode, now: number, me?
   const reasons: string[] = [];
   if (!resolution.verified) reasons.push("unverified: no event signed by its owner was found");
   if (node.deletion) reasons.push("deleted by its owner");
-  if (head?.status !== "open" && head?.status !== "rfm") return reasons;
+  if (!head || (!claimableStatus(head.status) && head.status !== "rfm")) return reasons;
   if (node.isRoot) reasons.push("it is the top of its tree; work happens below it");
   else if (!ancestors(state, node.coordinate).some((above) => above.coordinate === node.root)) {
     reasons.push("no known chain of parents connects it to its tree");
   }
   if (node.warnings.includes("cycle")) reasons.push("its parent links form a loop");
   const claim = effectiveClaim(node, actions, now);
-  if (claim && !holds(snapshot, node, now, me)) {
-    const until = claim.expired
-      ? "the claim ran out, but a maintainer must reopen it"
-      : claim.expiresAt
-      ? `until ${isoTime(claim.expiresAt)}`
-      : "recorded by a maintainer";
+  if (claim && !claim.expired && claim.claimant !== me) {
+    const until = claim.expiresAt ? `until ${isoTime(claim.expiresAt)}` : "recorded by a maintainer";
     reasons.push(`claimed by ${npub(claim.claimant)} (${until})`);
   }
   const { blocking } = openChildren(state, node);
   if (blocking.length) {
     reasons.push(`split into ${blocking.length} open ${blocking.length === 1 ? "child" : "children"}`);
   }
-  if (head.status === "rfm") reasons.push("rfm: a claim is only a request until a maintainer acknowledges it");
+  if (head.status === "rfm") reasons.push("rfm: comment and wait for a maintainer to open it");
   return reasons;
 }
 
@@ -421,14 +411,6 @@ export function revisionDto(
   };
 }
 
-/** Who asked earlier for a problem that waits for a maintainer. */
-export const aheadText = (earlier: readonly ProblemAction[]): string =>
-  earlier.length
-    ? `${earlier.length} earlier ${earlier.length === 1 ? "claim is" : "claims are"} ahead of yours, the first by ${
-      npub(earlier[0].author)
-    }. `
-    : "";
-
 /** The commands that give a problem back to whoever had it before a solution was recorded, for the first few claims. */
 export const givesBack = (id: string, claims: readonly InterruptedClaim[]): string =>
   claims.slice(0, 3).map(({ eventId, claimant, claimedAt, expiresAt }) =>
@@ -443,12 +425,12 @@ export const givesBack = (id: string, claims: readonly InterruptedClaim[]): stri
 export function standing(snapshot: Snapshot, node: ProblemNode, pubkey: string | undefined, now: number): Standing {
   const holder = effectiveClaim(node, snapshot.actions, now);
   const { actions, ...result } = permissions(snapshot.state, node, pubkey, holder);
-  if (node.head?.status === "patched" && actions["acknowledge-claim"].allowed) {
+  if (!holder && node.head?.status === "patched" && actions["acknowledge-claim"].allowed) {
     const claims = interruptedClaims(node, snapshot.actions, now);
     if (claims.length) {
       const note = `Declines the recorded solution. ${givesBack(node.problemId, claims)}`;
       actions["acknowledge-claim"] = { allowed: true, note };
-    } else if (!holder) {
+    } else {
       actions["acknowledge-claim"] = {
         allowed: false,
         code: "CONFLICT",
@@ -456,19 +438,10 @@ export function standing(snapshot: Snapshot, node: ProblemNode, pubkey: string |
       };
     }
   }
-  const queue = pendingClaims(node, snapshot.actions, now);
-  const place = queue.findIndex((claim) => claim.author === pubkey);
-  const waiting: Permission = {
-    allowed: false,
-    code: "CONFLICT",
-    reason: `You have asked for it already. ${
-      aheadText(queue.slice(0, place))
-    }A maintainer has to acknowledge a claim.`,
-  };
   const allowed: string[] = [];
   const notes: Record<string, string> = {};
   const denied = new Map<string, Standing["denied"][number]>();
-  for (const [action, permission] of Object.entries(place < 0 ? actions : { ...actions, claim: waiting })) {
+  for (const [action, permission] of Object.entries(actions)) {
     if (permission.allowed) {
       allowed.push(action);
       if (permission.note) notes[action] = permission.note;

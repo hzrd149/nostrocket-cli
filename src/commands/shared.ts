@@ -173,6 +173,7 @@ export function block(text: string, indent = "  "): void {
 
 export function comment(item: CommentDto & Pick<SolutionDto, "declined" | "links">): void {
   console.log(`${short(item.id, 8)}  ${time(item.at)}  ${person(item.by)}${item.declined ? "  (declined)" : ""}`);
+  if (item.replyTo) console.log(`  in reply to ${short(item.replyTo, 8)}`);
   for (const link of item.links ?? []) block(link);
   if (item.content) block(item.content);
   if (item.truncated) console.log("  (cut; --full shows all)");

@@ -141,7 +141,7 @@ function renderNext(list: NextList): void {
   }
   if (list.rfm) {
     line(
-      `${list.rfm.total} rfm problems are left out, because a maintainer approves who does them; see them with: ` +
+      `${list.rfm.total} rfm problems await opening by a maintainer; see them with: ` +
         list.rfm.list,
     );
   }

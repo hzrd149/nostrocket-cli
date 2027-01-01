@@ -269,7 +269,10 @@ Deno.test("an acknowledged claim lets its holder start, until it runs out", LOOS
   const context = async (ref: string) => (await home.call("problem.context", { ref })).result;
   const [running, over] = [await context("eeee6"), await context("eeee5")];
   expect([running.problem.claim!.acknowledged, running.startable]).toEqual([true, true]);
-  expect([over.problem.claim!.expired, over.startable]).toEqual([true, false]);
+  expect([over.problem.claim!.expired, over.startable]).toEqual([true, true]);
+  expect(over.you.allowed).toContain("claim");
+  const { result } = await home.call("problem.next", {});
+  expect(result.problems.map((row) => row.id)).toContain(hex("eeee5"));
 });
 
 Deno.test("a rocket below another's top is the scope that was asked for, not the tree around it", LOOSE, async () => {

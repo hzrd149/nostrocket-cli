@@ -1,3 +1,4 @@
+import { sameCommentParent } from "../../protocol/comments.ts";
 import { setShortTextContent } from "applesauce-core/operations/content";
 import {
   buildChildProblem,
@@ -42,7 +43,7 @@ import {
 import { unixNow } from "../../reactive.ts";
 import { CliError } from "../../rpc/errors.ts";
 import type { ExpectOptions, WriteOptions, WriteOutcome } from "../../rpc/types.ts";
-import { aheadText, changedFields, claimDto, givesBack, isoTime, npub, settable, whoMay } from "../dto.ts";
+import { changedFields, claimDto, givesBack, isoTime, npub, settable, whoMay } from "../dto.ts";
 import type { Handlers } from "../main.ts";
 import { parseKey } from "../resolve.ts";
 import type { HandlerContext } from "../server.ts";
@@ -485,10 +486,14 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
           ),
         ),
       ];
+      const reply = input.type === "comment" ? input.reply : undefined;
+      const target = reply &&
+        write.snapshot.actions.get(coordinate)?.find(({ id }) => id.startsWith(reply.trim().toLowerCase()));
       const refresh = () =>
         write.refresh(questions, {
-          minor: (snapshot) => problemContext(snapshot, coordinate, { claims: input.type !== "comment" }),
-          people: [owner, ...seen ? [seen.author] : []],
+          minor: (snapshot) =>
+            problemContext(snapshot, coordinate, { claims: input.type !== "comment", replies: reply !== undefined }),
+          people: [owner, ...seen ? [seen.author] : [], ...target ? [target.author] : []],
         });
       await refresh();
       const { snapshot, author } = write;
@@ -499,56 +504,49 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
       const mine = (snapshot.actions.get(coordinate) ?? []).filter((action) =>
         action.author === author && action.type === input.type
       );
-      const held = input.type !== "claim"
-        ? undefined
-        : holder && !holder.expired && holder.claimant === author
+      const held = input.type === "claim" && holder && !holder.expired && holder.claimant === author
         ? holder.eventId
-        : pendingClaims(node, snapshot.actions, now).find((claim) => claim.author === author)?.id;
+        : undefined;
+      const parent = reply === undefined
+        ? undefined
+        : byId(snapshot.actions.get(coordinate) ?? [], reply, ({ id }) => id, "event", showCommand(coordinate));
       const note = held ? undefined : assertMay(
         snapshot,
         node,
         author,
         input.type === "patched" ? "solve" : input.type,
       );
-      const createdAt = Math.max(now, head.createdAt);
+      const createdAt = input.type === "claim" ? now : Math.max(now, head.createdAt);
       let template = held
         ? mine.find(({ id }) => id === held)?.event ?? { kind: CLAIM_KIND, created_at: now, content: "", tags: [] }
-        : buildWorkflowEvent(snapshot.state, coordinate, author, input, createdAt, holder);
+        : buildWorkflowEvent(snapshot.state, coordinate, author, input, createdAt, holder, parent);
       if (input.type === "comment") template = await setShortTextContent(template.content)(template);
+      const links = template.tags.filter(([name]) => name === "r").map(([, value]) => value);
       // The same words again within the hour are a retry. A solution counts only against the revision it was made for.
       const existing = held ??
         (input.type === "claim"
           ? undefined
           : mine.find((action) =>
             action.event.content === template.content && action.createdAt > now - RECENT &&
-            (input.type === "comment" ||
-              (action.references.includes(head.id) &&
-                action.links.includes(input.proof)))
+            (input.type === "comment"
+              ? sameCommentParent(action.event, template)
+              : action.references.includes(head.id) && action.links.length === links.length &&
+                action.links.every((value, i) => value === links[i]))
           )?.id);
       const claimed = mine.find(({ id }) => id === held)?.createdAt ?? createdAt;
-      const rfm = input.type === "claim" && head.status === "rfm";
       /** How this key's claim stands, and what follows from it. */
       const standingOf = (now: Snapshot, id: string): Landed => {
         const current = now.state.problems.get(coordinate) ?? node;
         const winner = effectiveClaim(current, now.actions, unixNow());
         const state = claimsBy(now.state, now.actions, author, unixNow()).find((it) => it.eventId === id)?.state;
-        const queue = pendingClaims(current, now.actions, unixNow());
-        const ahead = queue.slice(0, Math.max(0, queue.findIndex((claim) => claim.id === id)));
-        if (winner && winner.claimant !== author) {
+        if (winner && !winner.expired && winner.claimant !== author) {
           const holder = npub(winner.claimant);
           return {
             warning: `an earlier claim by ${holder} wins; do not start on it`,
             subject: { claimState: state ?? "outcompeted", holder, expiresAt: undefined, next: "nostrocket next" },
           };
         }
-        return {
-          subject: {
-            ...(state ? { claimState: state } : {}),
-            ...(ahead.length
-              ? { ahead: ahead.slice(0, 10).map((claim) => npub(claim.author)), note: aheadText(ahead).trim() }
-              : {}),
-          },
-        };
+        return { subject: state ? { claimState: state } : {} };
       };
       const plan: Plan = {
         template,
@@ -569,9 +567,7 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
             : note
             ? { note }
             : {}),
-          ...(rfm
-            ? { next: waitFor(problemId, head.createdAt + 1, "status") }
-            : input.type === "claim"
+          ...(input.type === "claim"
             ? { next: `nostrocket problem solve ${problemId} --proof URL` }
             : input.type === "patched"
             ? { next: waitFor(problemId, (mine.find(({ id }) => id === existing)?.createdAt ?? createdAt) + 1) }
@@ -846,15 +842,16 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
     "problem.claim": (params, ctx) => act(params, ctx, { type: "claim", text: markdown(params.text, "Text") }),
 
     "problem.solve": (params, ctx) => {
-      const proof = requiredText(params.proof, "Proof");
-      if (URL.parse(proof)?.protocol !== "https:" || /\s/.test(proof)) {
-        throw bad("Proof must be an https URL", "Link to the merged change, release or document that solves it.");
-      }
+      const proof = params.proof;
+      if (
+        proof !== undefined && typeof proof !== "string" &&
+        (!Array.isArray(proof) || !proof.every((link) => typeof link === "string"))
+      ) throw bad("Proof must be an HTTPS link or a list of links");
       return act(params, ctx, { type: "patched", proof, text: markdown(params.text, "Text") });
     },
 
     "problem.comment": (params, ctx) =>
-      act(params, ctx, { type: "comment", text: requiredText(params.text, "Comment") }),
+      act(params, ctx, { type: "comment", reply: params.reply, text: requiredText(params.text, "Comment") }),
 
     "problem.ackClaim": (params, ctx) =>
       revise(params, ctx, {
@@ -863,9 +860,10 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
         change: (node, { snapshot }) => {
           const now = unixNow();
           const interrupted = interruptedClaims(node, snapshot.actions, now);
-          const holder = interrupted[0] ?? effectiveClaim(node, snapshot.actions, now);
+          const live = effectiveClaim(node, snapshot.actions, now);
+          const holder = live && !live.expired ? live : interrupted[0];
           const claims = [
-            ...(interrupted.length ? interrupted : holder ? [holder] : [])
+            ...(live && !live.expired ? [live] : interrupted)
               .map(({ eventId, claimant }) => ({ eventId, claimant })),
             ...pendingClaims(node, snapshot.actions, now).map((it) => ({ eventId: it.id, claimant: it.author })),
           ];
@@ -895,7 +893,10 @@ export function problemWriteHandlers(session: SessionAccess): Handlers {
               see,
             );
           }
-          if (node.head.status === "patched" && params.claim === undefined && interrupted[0]?.type !== "acknowledged") {
+          if (
+            node.head.status === "patched" && !live && params.claim === undefined &&
+            interrupted[0]?.type !== "acknowledged"
+          ) {
             throw unnamed(node, interrupted.length ? interrupted : holder ? [holder] : []);
           }
           // The first one wins; acknowledging needs a choice only when the maintainer wants another.

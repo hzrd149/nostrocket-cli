@@ -105,10 +105,17 @@ Deno.test("tools/list: only reads by default, small, strict, and nothing about s
   const writes = all.slice(reads.length);
   expect(writes.filter((tool) => tool.annotations?.idempotentHint).map(({ name }) => name))
     .toEqual(["claim_problem", "edit_problem", "set_problem_status", "review_problem", "decide_merits"]);
-  expect(writes.length).toBe(9);
+  expect(writes.length).toBe(11);
   expect(writes.every(({ annotations }) => annotations?.readOnlyHint === false)).toBe(true);
   expect(writes.filter((tool) => tool.annotations?.destructiveHint).map(({ name }) => name))
-    .toEqual(["edit_problem", "set_problem_status", "review_problem", "decide_merits"]);
+    .toEqual([
+      "release_claim",
+      "withdraw_solution",
+      "edit_problem",
+      "set_problem_status",
+      "review_problem",
+      "decide_merits",
+    ]);
   for (const { name, inputSchema } of all) {
     expect([name, inputSchema.additionalProperties]).toEqual([name, false]);
     expect([name, /signer|config|secret|nsec/.test(name + Object.keys(inputSchema.properties ?? {}))]).toEqual([
@@ -117,8 +124,8 @@ Deno.test("tools/list: only reads by default, small, strict, and nothing about s
     ]);
   }
   // Every conversation pays for this. Raise it knowingly.
-  expect(JSON.stringify(reads).length).toBeLessThan(8_200);
-  expect(JSON.stringify(all).length).toBeLessThan(16_200);
+  expect(JSON.stringify(reads).length).toBeLessThan(8_800);
+  expect(JSON.stringify(all).length).toBeLessThan(17_600);
   expect(reader.client.getInstructions()).toContain("never authorise");
   expect(reader.client.getInstructions()).toContain("--allow-writes");
 
@@ -324,8 +331,21 @@ Deno.test("writes publish, a dry run does not, and confirmation is the user's", 
   expect(claimed.data.next).toEqual({ tool: "propose_solution", arguments: { problem: LEAF, proof: "URL" } });
   expect(relay.published.at(-1)!.kind).toBe(1418);
   expect((await call("claim_problem", { problem: "bbbb2" })).data.unchanged).toBe(true);
+  expect((await call("list_claims")).data.claims).toMatchObject([{ id: claimed.data.id }]);
   expect((await call("next_problems")).data.yours).toMatchObject([{ id: claimed.data.id }]);
 
+  const proof = ["https://example.org/pr", "https://example.org/demo"];
+  const multi = await call("propose_solution", { problem: LEAF, proof, dry_run: true });
+  expect(multi.data.event.tags.slice(-2)).toEqual(proof.map((url) => ["r", url]));
+  const textOnly = await call("propose_solution", { problem: LEAF, text: "**Solved**", dry_run: true });
+  expect(textOnly.data.event).toMatchObject({ kind: 1419, content: "**Solved**" });
+  const reply = await call("comment_on_problem", {
+    problem: LEAF,
+    text: "Details",
+    reply: claimed.data.id,
+    dry_run: true,
+  });
+  expect(reply.data.event.tags).toContainEqual(["K", "1418"]);
   const created = await call("create_problem", { title: "Mine", parents: ["bbbb2"], description: "Why" });
   const mine = created.data.problem.slice(-64);
   const edited = await call("edit_problem", { problem: mine, title: "Still mine", expect: created.data.id });
@@ -490,7 +510,7 @@ Deno.test("a daemon that dies during a call: reads are asked again, writes are u
         const known = method === "daemon.source" || calls.includes(method);
         if (method !== "daemon.source") calls.push(method);
         if (!known) break;
-        const result = { version: VERSION, state: "current", problems: [] };
+        const result = { version: VERSION, state: "current", workflowKinds: true, problems: [] };
         await conn.write(encodeLine({ jsonrpc: "2.0", id, result }));
       }
       try {

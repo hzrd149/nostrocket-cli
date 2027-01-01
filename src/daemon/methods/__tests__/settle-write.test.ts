@@ -274,16 +274,16 @@ Deno.test("a declined solution neither waits nor stands in the way of accepting 
 });
 
 Deno.test("declining a solution can keep the claim it interrupted, or end it and say whose it was", LOOSE, async () => {
-  for (const status of ["open", "rfm"]) {
+  for (const acknowledged of [true, false]) {
     const w = tie();
     const place = { id: ID, root: problemAt(w.top.pubkey, ROOT), parents: [problemAt(w.top.pubkey, ROOT)] };
-    const first = problemEvent(w.owner, { ...place, status, maintainers: [w.maintainer.pubkey], at: T });
+    const first = problemEvent(w.owner, { ...place, status: "open", maintainers: [w.maintainer.pubkey], at: T });
     await using relay = TestRelay.start({ events: [w.root, first] });
     await using worker = await Person.create([relay]);
     await using maintainer = await Person.create([relay], { key: w.maintainer });
     const you = async () => (await maintainer.home.call("problem.context", { ref: ID, refresh: true })).result.you;
     const claim = await worker.write("problem.claim", { ref: ID });
-    if (status === "rfm") await maintainer.write("problem.ackClaim", { ref: ID });
+    if (acknowledged) await maintainer.write("problem.ackClaim", { ref: ID });
     const { id } = await worker.write("problem.solve", { ref: ID, proof: "https://example.com/1" });
     const patch = { ref: ID, status: "patched", solutions: [id] };
     const patched = await maintainer.write("problem.status", patch);
@@ -293,12 +293,12 @@ Deno.test("declining a solution can keep the claim it interrupted, or end it and
       new RegExp(`ack-claim ${ID} --claim ${claim.id}. keeps the claim of ${who}.* open. ends that claim`),
     );
     const now = await you();
-    const acknowledged = status === "rfm";
+
     expect([now.statuses.includes("claimed"), now.allowed.includes("acknowledge-claim")]).toEqual([acknowledged, true]);
     expect(now.notes!["acknowledge-claim"]).toContain(who);
-    // It is the maintainer's to give back, not the claimant's to take.
+    // The worker can claim newly patched work but cannot restore the old claim.
     expect((await worker.fails("problem.ackClaim", { ref: ID })).code).toBe("PERMISSION");
-    expect((await worker.fails("problem.claim", { ref: ID })).code).toBe("INVALID_TRANSITION");
+    expect(now.allowed).toContain("claim");
 
     // Anybody can publish a claim dated before the solution, so one that nobody acknowledged has to be named.
     const rival = actionEvent(testKey(), w.problem, first.id, { marker: "claim", at: T + 1 });
@@ -614,7 +614,7 @@ Deno.test("another editor list says which problems it changes before it is confi
     .toEqual({ total: 1, problems: [change] });
 });
 
-Deno.test("claims say how they stand, who is ahead, and what to run next", LOOSE, async () => {
+Deno.test("rfm directs claimants to comment; open claims report competition", LOOSE, async () => {
   const [owner, early] = [testKey(), testKey()];
   const root = problemEvent(owner, { id: ROOT, status: "children", at: T });
   const top = problemAt(owner.pubkey, ROOT);
@@ -626,17 +626,10 @@ Deno.test("claims say how they stand, who is ahead, and what to run next", LOOSE
       events: [root, asked, actionEvent(early, problem, asked.id, { marker: "claim", at: T + 5 })],
     });
     await using worker = await Person.create([relay]);
-    expect((await worker.dryRun("problem.claim", { ref: ID })).next).toBeUndefined();
-    const claim = await worker.write("problem.claim", { ref: ID });
-    expect(claim).toMatchObject({ claimState: "pending", ahead: [npub(early.pubkey)] });
-    expect(claim.next).toMatch(
-      /^nostrocket watch --problem \w+ --type status --cursor [\w-]+ --since \d+ --once --timeout 10m --json$/,
-    );
-    // The acknowledgement may come before the watch starts.
-    expect(claim.next).toContain(`--since ${asked.created_at + 1} `);
+    expect((await worker.fails("problem.claim", { ref: ID })).code).toBe("INVALID_TRANSITION");
     const { you } = (await worker.home.call("problem.context", { ref: ID })).result;
     expect(you.allowed).not.toContain("claim");
-    expect(you.denied.find(({ actions }) => actions.includes("claim"))!.reason).toContain(npub(early.pubkey));
+    expect(you.allowed).toContain("comment");
   }
   const open = problemEvent(owner, place);
   await using relay = TestRelay.start({ events: [root, open] });

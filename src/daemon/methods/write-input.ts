@@ -257,9 +257,13 @@ export function problemQuestions(snapshot: Snapshot, coordinates: readonly strin
 export function problemContext(
   { state, actions }: Snapshot,
   coordinate: string,
-  { claims = false }: { claims?: boolean } = {},
+  { claims = false, replies = false }: { claims?: boolean; replies?: boolean } = {},
 ): Filter[] {
   const node = state.problems.get(coordinate);
+  const roots = (replies ? actions.get(coordinate) ?? [] : []).filter((action) => action.type !== "comment").slice(-200)
+    .map(
+      (action) => action.id,
+    );
   const holders = claims && node
     ? [effectiveClaim(node, actions, unixNow()), ...interruptedClaims(node, actions, unixNow()).slice(0, 50)]
     : [];
@@ -277,6 +281,7 @@ export function problemContext(
     ...node ? crossed(split(state, node).former, "#d", [coordinate.slice(-64)], PROBLEM_KIND) : [],
     { kinds: [CLAIM_KIND, SOLUTION_KIND], "#a": [coordinate] },
     { kinds: [COMMENT_KIND], "#A": [coordinate] },
+    ...roots.length ? [{ kinds: [COMMENT_KIND], "#E": roots }] : [],
     ...deletionQuestions(live.map(({ author }) => author), live.map(({ id }) => id)),
   ];
 }

@@ -71,6 +71,18 @@ Deno.test("writes from the command line: text from everywhere, exit codes, JSON"
   const edited = await cli.json(["problem", "edit", problem, "--title=--flags", "--summary", ""], { env });
   expect(edited.changed).toEqual(["title"]);
 
+  const solve = (...args: string[]) => cli.json(["problem", "solve", problem, "Fixed", ...args], { env });
+  const multi = ["--proof", "https://example.com/1", "--proof", "https://example.com/2"];
+  const proposal = await solve(...multi);
+  expect(relay.published.at(-1)!.tags.filter(([tag]) => tag === "r")).toEqual([["r", multi[1]], ["r", multi[3]]]);
+  expect(await solve(...multi)).toMatchObject({ id: proposal.id, unchanged: true });
+  const single = await solve(...multi.slice(0, 2));
+  expect(single.id).not.toEqual(proposal.id);
+  const plain = await solve();
+  expect(plain.id).not.toEqual(single.id);
+  expect(relay.published.at(-1)!.tags.some(([tag]) => tag === "r")).toBe(false);
+  expect(said()).toBe("Fixed");
+
   const rocket = [
     "rocket",
     "create",
@@ -94,9 +106,8 @@ Deno.test("writes from the command line: text from everywhere, exit codes, JSON"
 
 Deno.test("every write command has a description and an example in its help", () => {
   const commands = [
-    ...["create", "edit", "status", "move", "claim", "solve", "comment", "ack-claim", "accept"].map((it) =>
-      `problem ${it}`
-    ),
+    ...["create", "edit", "status", "move", "claim", "unclaim", "solve", "withdraw", "comment", "ack-claim", "accept"]
+      .map((it) => `problem ${it}`),
     "problem maintainers add",
     "problem maintainers remove",
     "rocket create",

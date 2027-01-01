@@ -52,7 +52,7 @@ Deno.test("the checker of the skill's commands notices mistakes", () => {
   expect(mistakes("nostrocket problem list --limit")).toEqual(["--limit needs a value"]);
   expect(mistakes("nostrocket problem show")).toEqual(["missing arguments"]);
   expect(mistakes("nostrocket problem show a b")).toEqual(["too many arguments: a b"]);
-  expect(mistakes("nostrocket problem solve a")).toEqual(["missing --proof"]);
+  expect(mistakes("nostrocket problem solve a fixed")).toEqual([]);
   expect(mistakes("nostrocket problem")).toEqual(["nostrocket problem is a group"]);
 });
 

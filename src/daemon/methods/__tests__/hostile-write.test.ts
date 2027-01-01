@@ -429,7 +429,7 @@ Deno.test("a former maintainer's unreadable events hold nothing up", LOOSE, asyn
 
 Deno.test("claims that never stop arriving stop no write, and only matter where claims do", LOOSE, async () => {
   const owner = testKey();
-  const first = problemEvent(owner, { id: ID, status: "rfm", at: T });
+  const first = problemEvent(owner, { id: ID, status: "open", at: T });
   const coordinate = problemAt(owner.pubkey, ID);
   await using relay = TestRelay.start({ events: [first] });
   await using person = await Person.create([relay], { key: owner });

@@ -218,7 +218,8 @@ class Happenings {
         if (!why) return undefined;
         const base = { id: action.id, at: action.createdAt, by: npub(action.author), problem: problem() };
         if (type === "claim") {
-          const holds = effectiveClaim(node, actions, now)?.eventId === action.id;
+          const holder = effectiveClaim(node, actions, now);
+          const holds = holder?.eventId === action.id && !holder.expired;
           const waits = pendingClaims(node, actions, now).some((claim) => claim.id === action.id);
           return {
             type,

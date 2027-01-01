@@ -209,8 +209,10 @@ export interface ProblemWriteMethods {
   "problem.move": { params: ReviseParams & { parents: string[] }; result: WriteOutcome };
   "problem.maintainers": { params: ReviseParams & { add?: string[]; remove?: string[] }; result: WriteOutcome };
   "problem.claim": { params: WriteOneParams & { text?: string }; result: WriteOutcome };
-  "problem.solve": { params: WriteOneParams & { proof: string; text?: string }; result: WriteOutcome };
-  "problem.comment": { params: WriteOneParams & { text: string }; result: WriteOutcome };
+  "problem.unclaim": { params: WriteOneParams & { claim?: string }; result: WriteOutcome };
+  "problem.withdraw": { params: WriteOptions & { solution: string }; result: WriteOutcome };
+  "problem.solve": { params: WriteOneParams & { proof?: string | string[]; text?: string }; result: WriteOutcome };
+  "problem.comment": { params: WriteOneParams & { reply?: string; text: string }; result: WriteOutcome };
   /** Acknowledges `claim`, else the one that wins. */
   "problem.ackClaim": { params: ReviseParams & { claim?: string }; result: WriteOutcome };
   /** Closes the problem with the given solutions, else with the only one there is. */
