@@ -471,7 +471,7 @@ Deno.test("a hinted relay is never asked for whole kinds, not even to check on i
   await home.call("problem.list", {});
   await eventually(() => hinted.requests.some(([filter]) => filter.limit === 1), "a check of the hinted relay");
   for (const filter of hinted.requests.flat()) {
-    expect(Object.keys(filter).some((key) => ["ids", "authors", "#d", "#a", "#A", "#e"].includes(key))).toBe(true);
+    expect(Object.keys(filter).some((key) => ["ids", "authors", "#d", "#a", "#A", "#e", "#E"].includes(key))).toBe(true);
   }
 });
 

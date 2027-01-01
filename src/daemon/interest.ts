@@ -55,6 +55,7 @@ const TOPICS = {
     live: true,
   },
   actions: { filter: (values: string[]): Filter => ({ kinds: [COMMENT_KIND], "#A": values }), live: true },
+  replies: { filter: (values: string[]): Filter => ({ kinds: [COMMENT_KIND], "#E": values }), live: true },
   /** Rocket coordinates: merit requests, votes, auctions, addresses and products. */
   commerce: {
     filter: (values: string[]): Filter => ({
@@ -187,6 +188,12 @@ export function interestOf({ state, actions, requests, votes, auctions }: Snapsh
     rocketAuthors: take(rockets.map(coordinateOwner), MAX_AUTHORS),
     actions: problems,
     workflow: problems,
+    replies: take(
+      problems.flatMap((coordinate) =>
+        (actions.get(coordinate) ?? []).flatMap((action) => action.type === "comment" ? [] : [action.id]).reverse()
+      ),
+      MAX_IDS,
+    ),
     commerce: rockets,
     repositories,
     deletedAddresses: [...problems, ...rockets, ...repositories],

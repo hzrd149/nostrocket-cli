@@ -4,6 +4,8 @@
  * A revision is a complete snapshot, so it starts from the head's own tags and replaces only what changed. Tags this
  * library does not know are carried over as they are. Every builder checks permission itself.
  */
+import type { ProblemAction } from "./actions.ts";
+import { problemCommentTags, replyTags } from "./comments.ts";
 import type { EffectiveClaim } from "./claims.ts";
 import { assertAllowed, headProblem, permissions, type ProblemActionName, revisePermission } from "./permissions.ts";
 import {
@@ -398,7 +400,7 @@ export function buildRevision(
 }
 
 export type WorkflowInput =
-  | { type: "comment"; text: string }
+  | { type: "comment"; text: string; reply?: string }
   | { type: "claim"; text?: string }
   | { type: "patched"; proof?: string | string[]; text?: string };
 
@@ -428,6 +430,7 @@ export function buildWorkflowEvent(
   input: WorkflowInput,
   createdAt: number,
   claim?: EffectiveClaim,
+  parent?: ProblemAction,
 ): UnsignedTemplate {
   const node = state.problems.get(coordinate);
   if (!node) throw new ProtocolError("NOT_FOUND", `Problem ${coordinate} is not held.`);
@@ -464,14 +467,8 @@ export function buildWorkflowEvent(
     kind: COMMENT_KIND,
     created_at: createdAt,
     content,
-    tags: [
-      ["A", coordinate, relay],
-      ["K", KIND],
-      ["P", node.owner, relay],
-      ["a", coordinate, relay],
-      ["e", head.id, relay, head.author],
-      ["k", KIND],
-      ["p", head.author, relay],
-    ],
+    tags: input.reply === undefined
+      ? problemCommentTags(node.owner, node.problemId, head.event, relay)
+      : replyTags(coordinate, input.reply, parent, relay),
   };
 }

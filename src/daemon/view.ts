@@ -56,6 +56,7 @@ import {
   selectRockets,
   SOLUTION_KIND,
 } from "../protocol/mod.ts";
+import { commentRoot } from "../protocol/comments.ts";
 import { unixNow } from "../reactive.ts";
 
 /** Every kind the daemon caches for reads. */
@@ -88,8 +89,9 @@ export function isRelevant(event: NostrEvent): boolean {
       return parseRocket(event) !== undefined;
     case CLAIM_KIND:
     case SOLUTION_KIND:
-    case COMMENT_KIND:
       return parseAction(event) !== undefined;
+    case COMMENT_KIND:
+      return commentRoot(event) !== undefined;
     case MERIT_REQUEST_KIND:
       return parseMeritRequest(event) !== undefined;
     case MERIT_VOTE_KIND:
