@@ -92,6 +92,11 @@ export const EFFECTS: Record<MethodName, Effect> = {
   "problem.maintainers": revision,
   "problem.ackClaim": revision,
   "problem.accept": revision,
+  "problem.unclaim": signs("check-first", () => "nostrocket claims --refresh"),
+  "problem.withdraw": signs(
+    "check-first",
+    ({ solution }) => `nostrocket problem show ${word(solution)} --refresh --full`,
+  ),
   "problem.claim": signs("safe", () => "nostrocket claims --refresh"),
   "problem.solve": signs("check-first", ({ ref }) => `nostrocket problem show ${word(ref)} --refresh`),
   "problem.comment": comment,

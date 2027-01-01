@@ -15,6 +15,8 @@ Deno.test("every command the daemon suggests for a tool's own writes is a valid 
   );
   const others = [
     `nostrocket watch --problem ${ID} --type status --cursor problem-abab --once --timeout 10m --json`,
+    `nostrocket problem unclaim ${ID} --claim 3f2a91c0`,
+    `nostrocket problem withdraw ${ID}`,
     `nostrocket problem solve ${ID} --proof URL`,
     `nostrocket problem create --parent ${ID}`,
     `nostrocket problem edit ${ID} --expect ${ID}`,
@@ -41,6 +43,12 @@ Deno.test("every command the daemon suggests for a tool's own writes is a valid 
     const tool = tools(true).find(({ name }) => name === call?.tool);
     expect([method, line, tool?.input.safeParse(call!.arguments).error]).toEqual([method, line, undefined]);
   }
+  expect(toolCall("nostrocket claims --key KEY --all --coordinates --limit 9 --refresh"))
+    .toEqual({ tool: "list_claims", arguments: { key: "KEY", all: true, coordinates: true, limit: 9, refresh: true } });
+  expect(toolCall(`nostrocket problem unclaim ${ID} --claim 77ab01c9`))
+    .toEqual({ tool: "release_claim", arguments: { problem: ID, claim: "77ab01c9" } });
+  expect(toolCall(`nostrocket problem withdraw ${ID}`))
+    .toEqual({ tool: "withdraw_solution", arguments: { solution: ID } });
   expect(toolCall("nostrocket context ID --here --json")).toEqual({
     tool: "get_problem",
     arguments: { problem: "ID", here: true },

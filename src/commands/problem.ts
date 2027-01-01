@@ -4,6 +4,7 @@ import { fields, sentence, short, show as print, table, time } from "../output.t
 import { person, shortPerson, withNames } from "../people.ts";
 import type { ProblemDetail, ProblemList, ProblemRow, ProblemShow, ProblemTree } from "../rpc/types.ts";
 import { PROBLEM_STATUSES } from "../protocol/problem.ts";
+import { unclaim, withdraw } from "./withdraw.ts";
 import * as write from "./problem-write.ts";
 import {
   ALL_HELP,
@@ -314,6 +315,8 @@ export const problemCommand = new Command()
       .command("remove", write.maintainers.remove),
   )
   .command("claim", write.claim)
+  .command("unclaim", unclaim)
+  .command("withdraw", withdraw)
   .command("solve", write.solve)
   .command("comment", write.comment)
   .command("ack-claim", write.ackClaim)

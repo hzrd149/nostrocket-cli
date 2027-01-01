@@ -11,6 +11,7 @@ import { rocketHandlers } from "./rocket.ts";
 import { rocketWriteHandlers } from "./rocket-write.ts";
 import { signerHandlers } from "./signer.ts";
 import { watchHandlers } from "./watch.ts";
+import { withdrawalHandlers } from "./withdraw.ts";
 import { writing } from "./write.ts";
 
 /**
@@ -26,6 +27,7 @@ export function sessionHandlers(session: SessionControl): Handlers {
     ...reading({ ...problemHandlers(session), ...rocketHandlers(session) }),
     ...writing({
       ...problemWriteHandlers(session),
+      ...withdrawalHandlers(session),
       ...rocketWriteHandlers(session),
       ...meritWriteHandlers(session),
     }),

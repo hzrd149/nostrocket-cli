@@ -47,6 +47,8 @@ const METHODS: { [M in MethodName]: "core" | "session" } = {
   "problem.move": "session",
   "problem.maintainers": "session",
   "problem.claim": "session",
+  "problem.unclaim": "session",
+  "problem.withdraw": "session",
   "problem.solve": "session",
   "problem.comment": "session",
   "problem.ackClaim": "session",

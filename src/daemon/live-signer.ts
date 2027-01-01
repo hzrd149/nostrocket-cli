@@ -2,6 +2,19 @@ import type { EventTemplate, NostrEvent } from "applesauce-core/helpers/event";
 import type { RelayPool } from "applesauce-relay";
 import { NostrConnectSigner, PrivateKeySigner } from "applesauce-signers";
 import { filter, firstValueFrom, merge, takeUntil } from "rxjs";
+import {
+  ADDRESS_KIND,
+  AUCTION_KIND,
+  CLAIM_KIND,
+  COMMENT_KIND,
+  DELETION_KIND,
+  MERIT_REQUEST_KIND,
+  MERIT_VOTE_KIND,
+  PROBLEM_KIND,
+  PRODUCT_KIND,
+  ROCKET_KIND,
+  SOLUTION_KIND,
+} from "../protocol/types.ts";
 import { aborted$ } from "../reactive.ts";
 import { redact } from "../redact.ts";
 import { CliError } from "../rpc/errors.ts";
@@ -11,7 +24,19 @@ import type { Credential, StoredSigner } from "../signer.ts";
 export type LiveSigner = PrivateKeySigner | NostrConnectSigner;
 
 /** The event kinds this CLI writes, and the only ones it asks a remote signer to sign. */
-export const SIGNED_KINDS: readonly number[] = [31971, 1111, 1418, 1419, 31108, 1409, 1410, 1412, 1413, 1908];
+export const SIGNED_KINDS: readonly number[] = [
+  PROBLEM_KIND,
+  COMMENT_KIND,
+  CLAIM_KIND,
+  SOLUTION_KIND,
+  DELETION_KIND,
+  ROCKET_KIND,
+  MERIT_REQUEST_KIND,
+  MERIT_VOTE_KIND,
+  AUCTION_KIND,
+  ADDRESS_KIND,
+  PRODUCT_KIND,
+];
 
 /** The NIP-46 permissions requested from a remote signer. */
 export const PERMISSIONS: string[] = NostrConnectSigner.buildSigningPermissions([...SIGNED_KINDS]);

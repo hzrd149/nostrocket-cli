@@ -20,6 +20,8 @@ interface Command {
 }
 
 const SWITCHES = [
+  "all",
+  "coordinates",
   "refresh",
   "json",
   "all-trees",
@@ -76,7 +78,21 @@ const TOOLS: Record<string, (command: Command) => ToolCall> = {
   }),
   // It lists the projects when there are several, and goes on when there is one.
   "discover": () => ({ tool: "next_problems", arguments: { here: true } }),
-  "claims": ({ common }) => ({ tool: "next_problems", arguments: { everywhere: true, ...common } }),
+  "claims": ({ common, given, options: { key, limit } }) => ({
+    tool: "list_claims",
+    arguments: {
+      ...common,
+      key,
+      all: yes(given.has("all")),
+      coordinates: yes(given.has("coordinates")),
+      limit: limit === undefined ? undefined : Number(limit),
+    },
+  }),
+  "problem unclaim": ({ operands: [problem], options: { claim } }) => ({
+    tool: "release_claim",
+    arguments: { problem, claim },
+  }),
+  "problem withdraw": ({ operands: [solution] }) => ({ tool: "withdraw_solution", arguments: { solution } }),
   "context": ({ operands: [problem], options: { rocket }, given, common }) => ({
     tool: "get_problem",
     arguments: { problem, rocket, here: yes(given.has("here")), ...common },
