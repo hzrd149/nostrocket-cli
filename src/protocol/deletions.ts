@@ -55,7 +55,10 @@ const earliest = (marks: DeletionMark[]): DeletionMark | undefined =>
   marks.sort((a, b) => a.createdAt - b.createdAt || compareText(a.deletionId, b.deletionId))[0];
 
 /** The author's request to delete this one event. */
-export const revisionDeletion = (index: DeletionIndex, event: NostrEvent): DeletionMark | undefined =>
+export const revisionDeletion = (
+  index: DeletionIndex,
+  event: Pick<NostrEvent, "id" | "pubkey">,
+): DeletionMark | undefined =>
   earliest((index.get(event.id) ?? []).filter((mark) => mark.scope === "event" && mark.author === event.pubkey));
 
 /** The coordinate owner's request to delete the whole address, unless the head is newer. */

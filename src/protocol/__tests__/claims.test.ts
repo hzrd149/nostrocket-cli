@@ -16,6 +16,7 @@ import {
   action,
   build,
   EDITOR,
+  event,
   hex,
   MAINTAINER,
   OUTSIDER,
@@ -83,14 +84,18 @@ Deno.test("claims: one made on an outsider's revision, too early, or in the futu
   const fake = revision(LEAF, { by: OUTSIDER, at: 11, previous: leaf });
   expect(read([leaf, fake, action(LEAF, fake, ME, 20, "claim")]).claim).toBeUndefined();
   expect(read([leaf, action(LEAF, leaf, ME, 9, "claim")]).claim).toBeUndefined();
-  const future = read([leaf, action(LEAF, leaf, ME, NOW + 5000, "claim")]);
+  const future = read([leaf, action(LEAF, leaf, ME, NOW + 1, "claim")]);
   expect([future.claim, future.mine]).toEqual([undefined, ["not-yet-valid"]]);
 });
 
-Deno.test("claims: an rfm claim is a request until a revision acknowledges it", () => {
+Deno.test("claims: no new claims on rfm, but a maintainer can still acknowledge incoming requests", () => {
   const leaf = revision(LEAF, { at: 10, status: "rfm" });
   const claim = action(LEAF, leaf, ME, 20, "claim");
   const asked = read([leaf, claim]);
+  expect(permissions(asked.state, asked.node, RIVAL).actions.claim).toMatchObject({
+    allowed: false,
+    code: "INVALID_TRANSITION",
+  });
   expect([asked.claim, asked.mine, asked.work]).toEqual([undefined, ["pending"], []]);
   expect(pendingClaims(asked.node, asked.actions, NOW).map((item) => item.id)).toEqual([claim.id]);
   const acknowledged = (claimant: string) =>
@@ -99,9 +104,81 @@ Deno.test("claims: an rfm claim is a request until a revision acknowledges it", 
   expect(accepted.claim).toMatchObject({ type: "acknowledged", claimant: ME, expired: false });
   expect(accepted.mine).toEqual(["acknowledged"]);
   expect(read([leaf, claim, acknowledged(RIVAL)]).mine).toEqual(["superseded"]);
-  // Until a maintainer reopens it, an acknowledged claim still holds the problem.
+  // The deadline stays relative to the claim, regardless of the acknowledgement.
   const late = read([leaf, claim, acknowledged(ME)], 20 + CLAIM_SECONDS);
-  expect([late.claim!.expired, late.mine, late.work]).toEqual([true, ["expired"], []]);
+  expect([late.claim!.expired, late.mine, late.work]).toEqual([true, ["expired"], [LEAF]]);
+  expect(permissions(late.state, late.node, RIVAL, late.claim).actions.claim.allowed).toBe(true);
+});
+
+Deno.test("claims: a pruned revision leaves a claim in effect until a known release", () => {
+  const missing = revision(LEAF);
+  const claim = action(LEAF, missing, ME, 20, "claim");
+  const edit = revision(LEAF, { at: 30, previous: missing });
+  expect(read([edit, claim]).mine).toEqual(["active"]);
+  const closed = revision(LEAF, { at: 40, status: "closed", previous: edit });
+  const reopened = revision(LEAF, { at: 50, previous: closed });
+  expect(read([closed, reopened, claim]).claim).toBeUndefined();
+  expect(read([closed, reopened, action(LEAF, missing, ME, 60, "claim")]).mine).toEqual(["active"]);
+});
+
+Deno.test("claims: on patched problems new claims take effect and a new patch ends them", () => {
+  const patched = revision(LEAF, { status: "patched", extra: [["patch", hex("f"), RIVAL]] });
+  const free = read([patched]);
+  expect(free.work).toEqual([LEAF]);
+  expect(permissions(free.state, free.node, ME).actions.claim.allowed).toBe(true);
+  const claim = action(LEAF, patched, ME, 20, "claim");
+  expect(read([patched, claim]).claim?.eventId).toBe(claim.id);
+  const updated = revision(LEAF, { at: 30, status: "patched", previous: patched });
+  expect(read([patched, claim, updated]).claim).toBeUndefined();
+  for (const status of ["draft", "big", "closed", "children"]) {
+    const blocked = revision(LEAF, { status });
+    expect(read([blocked, action(LEAF, blocked, ME, 20, "claim")]).claim).toBeUndefined();
+  }
+});
+
+Deno.test("claims: a new claim at the exact deadline replaces a recorded one", () => {
+  const leaf = revision(LEAF);
+  const first = action(LEAF, leaf, ME, 20, "claim");
+  const recorded = revision(LEAF, { at: 30, previous: leaf, status: "claimed", extra: [["claim", first.id, ME]] });
+  const deadline = 20 + CLAIM_SECONDS;
+  const early = action(LEAF, recorded, RIVAL, deadline - 1, "claim");
+  const second = action(LEAF, recorded, ME, deadline, "claim");
+  const events = [leaf, first, recorded, early, second];
+  expect(read(events, deadline - 1).claim?.eventId).toBe(first.id);
+  const renewed = read(events, deadline);
+  expect(renewed.claim?.eventId).toBe(second.id);
+  expect(renewed.mine).toEqual(["active", "expired"]);
+  expect(renewed.work).toEqual([]);
+});
+
+Deno.test("claims: recording a comment, solution or wrongly dated claim cannot reserve a problem", () => {
+  const leaf = revision(LEAF);
+  const actions = [
+    action(LEAF, leaf, ME, 12),
+    action(LEAF, leaf, ME, 12, "patched"),
+    action(LEAF, leaf, ME, 9, "claim"),
+    action(LEAF, leaf, ME, NOW + 1, "claim"),
+  ];
+  for (const item of actions) {
+    const ack = revision(LEAF, { at: 30, previous: leaf, status: "claimed", extra: [["claim", item.id, ME]] });
+    const result = read([leaf, item, ack]);
+    expect(result.claim).toBeUndefined();
+    expect(result.work).toEqual([LEAF]);
+  }
+});
+
+Deno.test("claims: only a claimant's withdrawal releases a missing recorded claim", () => {
+  const leaf = revision(LEAF);
+  const claim = action(LEAF, leaf, ME, 20, "claim");
+  const ack = revision(LEAF, { at: 30, previous: leaf, status: "claimed", extra: [["claim", claim.id, ME]] });
+  const withdraw = (who: string) => event(5, who, 40, [["e", claim.id], ["k", "1418"]]);
+  expect(read([leaf, ack]).claim?.claimant).toBe(ME);
+  expect(read([leaf, ack, withdraw(RIVAL)]).work).toEqual([]);
+  const released = [leaf, ack, withdraw(ME)];
+  expect(read(released).work).toEqual([LEAF]);
+  expect(read([...released, claim]).claim).toBeUndefined();
+  const next = action(LEAF, ack, RIVAL, 41, "claim");
+  expect(read([...released, next]).claim?.eventId).toBe(next.id);
 });
 
 Deno.test("claims: loose shapes are only comments", () => {

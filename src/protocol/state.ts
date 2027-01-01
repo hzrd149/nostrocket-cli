@@ -94,6 +94,8 @@ export interface ProblemNode {
   revisions: ProblemRevision[];
   /** Revisions whose author had standing, by ID. Includes ones since deleted. */
   trusted: ReadonlyMap<string, ProblemRevision>;
+  /** Author withdrawals of recorded claims, retained even when their target events are gone. */
+  withdrawals?: ReadonlyMap<string, DeletionMark>;
   authority: TreeAuthority;
   /** The owner's latest list. On an unverified problem it is only what the shown revision says, and proves nothing. */
   maintainers: string[];
@@ -794,6 +796,12 @@ export function buildProblemState(
     if (trusted.length && !(genesisId && group.byId.has(genesisId))) warnings.push("genesis-not-held");
     const listed = group.root !== undefined && authorityOf(group.root).kind === "editors";
     if (!listed && searchAbove(group, () => false)) warnings.push("ancestry-limit");
+    const withdrawals = new Map<string, DeletionMark>();
+    for (const { claim } of trusted) {
+      if (!claim || !deletions.has(claim.eventId)) continue;
+      const mark = revisionDeletion(deletions, { id: claim.eventId, pubkey: claim.claimant });
+      if (mark) withdrawals.set(claim.eventId, mark);
+    }
     const rootGenesisId = isRoot ? genesisId : ownerRootGenesis(group) ?? head?.rootGenesisId;
     problems.set(coordinate, {
       coordinate,
@@ -807,6 +815,7 @@ export function buildProblemState(
       candidates,
       revisions: group.revisions,
       trusted: new Map(trusted.map((revision) => [revision.id, revision])),
+      ...(withdrawals.size ? { withdrawals } : {}),
       authority: group.root ? authorityOf(group.root) : untethered,
       maintainers,
       parents: isRoot ? [] : head?.parents ?? [],

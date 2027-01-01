@@ -2,28 +2,38 @@
 import type { ProblemRevision, ProblemStatus } from "./problem.ts";
 import { mayRevise } from "./authority.ts";
 import { descendants, type ProblemNode, type ProblemState } from "./state.ts";
-import { compareText, isFuture } from "./types.ts";
+import { compareText } from "./types.ts";
 import type { ActionIndex, ProblemAction } from "./actions.ts";
 export { type ActionIndex, indexActions, parseAction, type ProblemAction } from "./actions.ts";
 
 /** A claim lasts 24 hours from its own `created_at`. */
 export const CLAIM_SECONDS = 86_400;
 
-/**
- * Trusted revisions leading to the head. With `status`, stop at any revision with another status: a claim outlives an
- * edit, but not a status change.
- */
-function headLineage(node: ProblemNode, status?: ProblemStatus): Set<string> {
+/** Statuses open to claims when there is no current holder. */
+export const claimableStatus = (status: ProblemStatus): boolean =>
+  status === "open" || status === "patched" || status === "claimed";
+
+/** Claims survive ordinary edits. Keep the time of a known status change even if the target was pruned. */
+function claimLineage(node: ProblemNode, head: ProblemRevision) {
   const lineage = new Set<string>();
-  const pending = node.head ? [node.head.id] : [];
-  while (pending.length) {
-    const id = pending.pop()!;
-    const revision = lineage.has(id) ? undefined : node.trusted.get(id);
-    if (!revision || (status !== undefined && revision.status !== status)) continue;
-    lineage.add(id);
-    for (const previous of revision.previousIds) pending.push(previous);
+  const pending = [head];
+  let since = 0;
+  for (const revision of pending) {
+    if (lineage.has(revision.id)) continue;
+    lineage.add(revision.id);
+    if (revision.status === "patched" || revision.status === "rfm") {
+      since = revision.createdAt;
+      break;
+    }
+    for (const previous of revision.previousIds) {
+      const parent = node.trusted.get(previous);
+      if (!parent) continue;
+      if (parent.status !== head.status || parent.claim?.eventId !== head.claim?.eventId) {
+        since = Math.max(since, revision.createdAt);
+      } else pending.push(parent);
+    }
   }
-  return lineage;
+  return { lineage, since };
 }
 
 const byClaimOrder = (a: ProblemAction, b: ProblemAction) => a.createdAt - b.createdAt || compareText(a.id, b.id);
@@ -36,19 +46,24 @@ function claimsOnHead(
   actions: ActionIndex,
   keep: (claim: ProblemAction) => boolean,
 ): ProblemAction[] {
-  if (!node.head) return [];
+  const { head } = node;
+  if (!head || (!claimableStatus(head.status) && head.status !== "rfm")) return [];
   const claims = (actions.get(node.coordinate) ?? []).filter((action) => action.type === "claim" && keep(action));
   if (!claims.length) return [];
-  const lineage = headLineage(node, node.head.status);
+  const { lineage, since } = claimLineage(node, head);
+  // An unavailable revision is different from one held but known to be untrusted.
+  const held = new Set(node.revisions.map(({ id }) => id));
   return claims.filter((claim) => {
-    const target = node.trusted.get(claim.references[0]!);
-    return target !== undefined && lineage.has(target.id) && claim.createdAt >= target.createdAt;
+    if (node.withdrawals?.get(claim.id)?.author === claim.author || claim.createdAt < since) return false;
+    const id = claim.references[0]!;
+    const target = node.trusted.get(id);
+    return target ? lineage.has(id) && claim.createdAt >= target.createdAt : !held.has(id);
   }).sort(byClaimOrder);
 }
 
 /** Unexpired claims on the head's lineage, in winning order. For an `rfm` problem these are requests. */
 const liveClaims = (node: ProblemNode, actions: ActionIndex, now: number): ProblemAction[] =>
-  claimsOnHead(node, actions, (claim) => !hasRunOut(claim, now) && !isFuture(claim.createdAt, now));
+  claimsOnHead(node, actions, (claim) => !hasRunOut(claim, now) && claim.createdAt <= now);
 
 /** Claims on the problem as it stands whose 24 hours are over, oldest first. */
 export const expiredClaims = (node: ProblemNode, actions: ActionIndex, now: number): ProblemAction[] =>
@@ -62,7 +77,7 @@ export interface EffectiveClaim {
   /** Unknown when an acknowledged claim's event is not held. */
   claimedAt?: number;
   expiresAt?: number;
-  /** Only an acknowledged claim can be expired: it keeps the problem taken until a maintainer reopens it. */
+  /** An expired acknowledgement remains visible until replaced, but never blocks work. */
   expired: boolean;
 }
 
@@ -75,26 +90,36 @@ const bestEffort = ({ id, author, createdAt }: ProblemAction): InterruptedClaim 
   expired: false,
 });
 
-/** Who holds a problem now. An `rfm` problem is held by nobody until a revision acknowledges a claim. */
+/** Ratification gives a claim priority but never resets its clock. Missing is not withdrawn. */
+function acknowledged(node: ProblemNode, actions: ActionIndex, now: number): EffectiveClaim | undefined {
+  const { head } = node;
+  if (head?.status !== "claimed" || !head.claim) return undefined;
+  const { eventId, claimant } = head.claim;
+  if (node.withdrawals?.get(eventId)?.author === claimant) return undefined;
+  const event = actions.get(node.coordinate)?.find((action) => action.id === eventId);
+  const recorded = { type: "acknowledged", eventId, claimant } as const;
+  if (!event) return { ...recorded, expired: false };
+  if (event.type !== "claim" || event.author !== claimant || event.createdAt > now) return undefined;
+  const target = node.revisions.find(({ id }) => id === event.references[0]);
+  if (target && (!node.trusted.has(target.id) || target.createdAt > event.createdAt)) return undefined;
+  return {
+    ...recorded,
+    claimedAt: event.createdAt,
+    expiresAt: event.createdAt + CLAIM_SECONDS,
+    expired: hasRunOut(event, now),
+  };
+}
+
+/** A new claim can take over after a recorded claim ends, even before a maintainer reopens the problem. */
 export function effectiveClaim(node: ProblemNode, actions: ActionIndex, now: number): EffectiveClaim | undefined {
   const { head } = node;
-  if (!head) return undefined;
-  if (head.status === "claimed" && head.claim) {
-    const { eventId, claimant } = head.claim;
-    const event = (actions.get(node.coordinate) ?? []).find((action) =>
-      action.id === eventId && action.author === claimant
-    );
-    return {
-      type: "acknowledged",
-      eventId,
-      claimant,
-      ...(event ? { claimedAt: event.createdAt, expiresAt: event.createdAt + CLAIM_SECONDS } : {}),
-      expired: event !== undefined && event.createdAt + CLAIM_SECONDS <= now,
-    };
-  }
-  if (head.status === "rfm") return undefined;
-  const [winner] = liveClaims(node, actions, now);
-  return winner && bestEffort(winner);
+  if (!head || !claimableStatus(head.status)) return undefined;
+  const recorded = acknowledged(node, actions, now);
+  if (recorded && !recorded.expired) return recorded;
+  const release = recorded?.expiresAt ??
+    (head.status === "claimed" && head.claim ? node.withdrawals?.get(head.claim.eventId)?.createdAt : undefined);
+  const winner = liveClaims(node, actions, now).find((claim) => release === undefined || claim.createdAt >= release);
+  return winner ? bestEffort(winner) : recorded;
 }
 
 /** A claim that a recorded solution interrupted. Its event is held. */
@@ -121,7 +146,7 @@ export function interruptedClaims(node: ProblemNode, actions: ActionIndex, now: 
   const first = effectiveClaim(earlier, actions, now);
   if (first?.type === "acknowledged") {
     const { claimedAt, expiresAt, expired } = first;
-    if (claimedAt === undefined || expiresAt === undefined || expired || isFuture(claimedAt, now)) return [];
+    if (claimedAt === undefined || expiresAt === undefined || expired) return [];
     return [{ ...first, claimedAt, expiresAt }];
   }
   // Made afterwards against the old revision, it interrupted nothing.
@@ -172,12 +197,11 @@ export function claimsBy(state: ProblemState, actions: ActionIndex, pubkey: stri
     const live = new Set(liveClaims(node, actions, now).map((claim) => claim.id));
     const winner = effectiveClaim(node, actions, now);
     for (const claim of mine) {
-      const recorded = head?.status === "claimed" && head.claim?.eventId === claim.id &&
-        head.claim.claimant === pubkey;
+      const recorded = winner?.type === "acknowledged" && winner.eventId === claim.id;
       let result: ClaimState;
       if (!head) result = "unresolved";
       else if (claim.createdAt + CLAIM_SECONDS <= now) result = "expired";
-      else if (isFuture(claim.createdAt, now)) result = "not-yet-valid";
+      else if (claim.createdAt > now) result = "not-yet-valid";
       else if (recorded) result = "acknowledged";
       else if (!live.has(claim.id)) result = "superseded";
       else if (head.status === "rfm") result = "pending";
@@ -188,7 +212,7 @@ export function claimsBy(state: ProblemState, actions: ActionIndex, pubkey: stri
         state: result,
         claimedAt: claim.createdAt,
         expiresAt: claim.createdAt + CLAIM_SECONDS,
-        ...(winner ? { winner: { eventId: winner.eventId, claimant: winner.claimant } } : {}),
+        ...(winner && !winner.expired ? { winner: { eventId: winner.eventId, claimant: winner.claimant } } : {}),
       });
     }
   }
@@ -347,7 +371,7 @@ export function compareWork(a: ActionableProblem, b: ActionableProblem): { order
   return { order: 0, by: "id" };
 }
 
-/** Problems anyone could start now, best first: a verified, open leaf below the root with no live claim. */
+/** Problems anyone could start now, best first: a verified, claimable leaf below the root with no live claim. */
 export function actionable(
   state: ProblemState,
   actions: ActionIndex,
@@ -362,8 +386,10 @@ export function actionable(
       const depth = node.parents.reduce((least, parent) => Math.min(least, depths.get(parent) ?? least), Infinity) + 1;
       depths.set(node.coordinate, depth);
       const { head, resolution } = node;
-      if (!head || resolution.state !== "resolved" || !resolution.verified || head.status !== "open") continue;
-      if (node.deletion || node.warnings.includes("cycle") || effectiveClaim(node, actions, now)) continue;
+      if (!head || resolution.state !== "resolved" || !resolution.verified || !claimableStatus(head.status)) continue;
+      if (node.deletion || node.warnings.includes("cycle")) continue;
+      const holder = effectiveClaim(node, actions, now);
+      if (holder && !holder.expired) continue;
       const { blocking, unvouched } = openChildren(state, node);
       if (blocking.length) continue;
       found.set(node.coordinate, { node, depth, solutions: waitingSolutions(node, actions).length, unvouched });

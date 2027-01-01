@@ -1,6 +1,6 @@
 /** What a key may do to a problem, and why not. Builders use the same checks, so advice and enforcement agree. */
 import { mayRevise, type ProblemRole, rolesOf } from "./authority.ts";
-import { type EffectiveClaim, openChildren } from "./claims.ts";
+import { claimableStatus, type EffectiveClaim, openChildren } from "./claims.ts";
 import { type ProblemStatus, STATUS_TRANSITIONS } from "./problem.ts";
 import type { ProblemNode, ProblemState } from "./state.ts";
 import { isHex64, ProtocolError, type ProtocolErrorCode } from "./types.ts";
@@ -151,28 +151,34 @@ function claimPermission(
   claim: EffectiveClaim | undefined,
 ): Permission {
   const status = node.head!.status;
-  if (claim) {
+  if (claim && !claim.expired) {
     return deny(
       "CONFLICT",
       claim.claimant === pubkey ? "You already hold this problem." : "Someone else holds this problem.",
     );
   }
-  if (status !== "open" && status !== "rfm") {
-    return deny("INVALID_TRANSITION", `Only open and rfm problems can be claimed; this one is ${status}.`);
+  if (status === "rfm") {
+    return deny(
+      "INVALID_TRANSITION",
+      "An rfm problem is not ready to claim. Comment on it and wait for a maintainer to open it.",
+    );
+  }
+  if (!claimableStatus(status)) {
+    return deny("INVALID_TRANSITION", `A ${status} problem cannot be claimed.`);
   }
   if (openChildren(state, node).blocking.length) {
     return deny("CONFLICT", "The problem is split into children. Claim one of those.");
   }
-  return status === "rfm"
-    ? { allowed: true, note: "This is a request. Wait for a maintainer to acknowledge it before starting." }
-    : ALLOW;
+  return ALLOW;
 }
 
 function solvePermission(status: ProblemStatus, pubkey: string, claim: EffectiveClaim | undefined): Permission {
   if (status !== "patched" && !STATUS_TRANSITIONS[status].includes("patched")) {
     return deny("INVALID_TRANSITION", `A solution cannot be proposed while the problem is ${status}.`);
   }
-  return claim && claim.claimant !== pubkey ? { allowed: true, note: "Someone else holds this problem." } : ALLOW;
+  return claim && !claim.expired && claim.claimant !== pubkey
+    ? { allowed: true, note: "Someone else holds this problem." }
+    : ALLOW;
 }
 
 /** Throw a denied permission as an error. */

@@ -92,6 +92,7 @@ export {
   type ActionableProblem,
   type ActionIndex,
   CLAIM_SECONDS,
+  claimableStatus,
   type ClaimReport,
   claimsBy,
   type ClaimState,
