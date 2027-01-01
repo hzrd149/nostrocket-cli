@@ -1,7 +1,19 @@
 # @hzrd149/nostrocket-cli
 
-## Unreleased
+## 0.2.0
 
+**After upgrading, run `nostrocket daemon restart`.** If you use the agent skill, run `nostrocket skill install`
+again. Remote signers may ask to approve the new event kinds.
+
+- Claims now use kind 1418 and proposed solutions use kind 1419. Older kind 1111 claims and solutions appear only as
+  comments. Check your active claims and resubmit any work that still needs review.
+- Claim available work on open or patched problems, or after a recorded claim expires or is withdrawn. For an
+  `rfm` problem, comment and wait for a maintainer to open it.
+- Use `problem unclaim` to release a claim and `problem withdraw` to request deletion of your own solution.
+- Reply to a claim, solution or comment with `problem comment --reply EVENT`. Inline Nostr mentions notify people.
+- Keep Markdown formatting in descriptions, plans and solutions. Repeat `--proof` for multiple HTTPS links or
+  describe a solution without a link.
+- Agents can use `list_claims`, `release_claim` and `withdraw_solution` through MCP.
 - `deno task test` runs independent integration tests in parallel for faster verification.
 
 ## 0.1.1
