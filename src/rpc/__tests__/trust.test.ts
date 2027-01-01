@@ -1,5 +1,6 @@
 /** What a client refuses to do, whichever command or tool asks: act for a project file, or talk to a stranger's socket. */
 import { expect } from "@std/expect";
+import { VERSION } from "../../version.ts";
 import { type Paths, resolvePaths } from "../../paths.ts";
 import { connectDaemon, MAX_LOG, spawnDaemon, tryConnect } from "../connect.ts";
 import { EFFECTS } from "../effects.ts";
@@ -83,8 +84,30 @@ Deno.test("a rocket from the project file is announced in full, and sent in full
   });
 });
 
+Deno.test("a daemon with the same version but legacy event kinds can read, never send a workflow event", async () => {
+  await withPeer(() => ({ version: VERSION, state: "current" }), async (paths, requests) => {
+    const rpc = await connectDaemon(paths, { autostart: false });
+    try {
+      const refused = {
+        code: "NOT_READY",
+        hint: expect.stringContaining("nostrocket daemon restart"),
+        data: { outcome: "not-published", retry: "safe" },
+      };
+      await expect(rpc.call("problem.claim", { ref: "a" })).rejects.toMatchObject(refused);
+      await expect(rpc.call("problem.solve", { ref: "a", proof: "https://example.org" })).rejects.toMatchObject(
+        refused,
+      );
+      await expect(rpc.call("problem.comment", { ref: "a", text: "hi", dryRun: true })).rejects.toMatchObject(refused);
+      await rpc.call("problem.list", {});
+      expect(requests.map(({ method }) => method)).toEqual(["daemon.source", "problem.list"]);
+    } finally {
+      await rpc.close();
+    }
+  });
+});
+
 Deno.test("a daemon that dies during a write leaves its outcome uncertain, and that of a read not", async () => {
-  await withPeer(() => undefined, async (paths) => {
+  await withPeer(({ method }) => method === "daemon.source" ? { workflowKinds: true } : undefined, async (paths) => {
     const ask = async (method: MethodName, params: unknown) => {
       const rpc = await connectDaemon(paths, { autostart: false });
       const error = await rpc.call(method, params as never).catch((error) => error);

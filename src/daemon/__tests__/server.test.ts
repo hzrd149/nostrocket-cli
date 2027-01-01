@@ -38,6 +38,22 @@ Deno.test("calls round-trip results and typed errors", async () => {
   });
 });
 
+Deno.test("a daemon predating daemon.source never receives a claim", async () => {
+  let calls = 0;
+  await withServer({ "problem.claim": () => ++calls }, async (socket) => {
+    const rpc = await RpcClient.connect(socket);
+    try {
+      await expect(rpc.call("problem.claim", { ref: "a" })).rejects.toMatchObject({
+        code: "NOT_READY",
+        hint: expect.stringContaining("nostrocket daemon restart"),
+      });
+      expect(calls).toBe(0);
+    } finally {
+      await rpc.close();
+    }
+  });
+});
+
 Deno.test("streams events before the result and aborts the handler when the caller disconnects", async () => {
   const aborted = Promise.withResolvers<void>();
   await withServer({

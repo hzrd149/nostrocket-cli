@@ -67,6 +67,7 @@ Deno.test("SourceWatch is stale only once a commit changes code, not docs", asyn
     const watch = await SourceWatch.start(repo);
     expect(await watch.check()).toEqual({
       version: VERSION,
+      workflowKinds: true,
       commit: watch.commit,
       checkout: watch.commit,
       state: "current",
@@ -86,7 +87,11 @@ Deno.test("SourceWatch is stale only once a commit changes code, not docs", asyn
 });
 
 Deno.test("SourceWatch says unknown without a checkout or a comparable commit", async () => {
-  expect(await new SourceWatch(undefined, undefined).check()).toEqual({ version: VERSION, state: "unknown" });
+  expect(await new SourceWatch(undefined, undefined).check()).toEqual({
+    version: VERSION,
+    workflowKinds: true,
+    state: "unknown",
+  });
   await withDir(async (repo) => {
     await write(join(repo, ".git/HEAD"), `${B}\n`);
     // The started-from commit is not in this (empty) repository, so git cannot compare: unknown, not stale.

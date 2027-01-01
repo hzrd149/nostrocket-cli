@@ -77,19 +77,19 @@ export class SourceWatch {
 
   async check(): Promise<SourceStatus> {
     const { root, commit } = this;
-    const version = VERSION;
-    if (!root || !commit) return { version, state: "unknown" };
+    const source = { version: VERSION, workflowKinds: true } as const;
+    if (!root || !commit) return { ...source, state: "unknown" };
     const checkout = await gitHead(root);
-    if (!checkout) return { version, commit, state: "unknown" };
-    if (checkout === commit) return { version, commit, checkout, state: "current" };
+    if (!checkout) return { ...source, commit, state: "unknown" };
+    if (checkout === commit) return { ...source, commit, checkout, state: "current" };
     const key = `${commit}..${checkout}`;
     let verdict = this.#verdicts.get(key);
     if (!verdict) this.#verdicts.set(key, verdict = codeChanged(root, commit, checkout));
     const changed = await verdict;
-    if (changed === undefined) return { version, commit, checkout, state: "unknown" };
-    if (!changed) return { version, commit, checkout, state: "current" };
+    if (changed === undefined) return { ...source, commit, checkout, state: "unknown" };
+    if (!changed) return { ...source, commit, checkout, state: "current" };
     return {
-      version,
+      ...source,
       commit,
       checkout,
       state: "stale",

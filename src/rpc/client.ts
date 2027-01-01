@@ -40,6 +40,8 @@ export class RpcClient implements Disposable {
   /** Runs from the first request until the daemon says anything at all. */
   #silence?: ReturnType<typeof setTimeout>;
   #frozen = false;
+  /** CLI and MCP already ask for daemon.source. The loaded protocol is fixed for this connection. */
+  #workflowKinds?: boolean;
 
   /** Receives each warning the daemon attaches to a result. */
   onWarning: (message: string) => void = () => {};
@@ -82,7 +84,27 @@ export class RpcClient implements Disposable {
   }
 
   async #send(method: string, params: unknown, onEvent?: (data: unknown) => void): Promise<unknown> {
-    return await this.#request(method, await this.#admit(method, params), onEvent);
+    const admitted = await this.#admit(method, params);
+    if (method === "problem.claim" || method === "problem.solve" || method === "problem.comment") {
+      if (this.#workflowKinds === undefined) {
+        try {
+          await this.call("daemon.source", {});
+        } catch (error) {
+          if (!(error instanceof CliError && error.code === "UNKNOWN_METHOD")) throw error;
+        }
+      }
+      if (!this.#workflowKinds) {
+        throw new CliError(
+          "NOT_READY",
+          "The daemon does not confirm separate event kinds for claims, solutions and comments",
+          "Nothing was signed or published. Run `nostrocket daemon restart` and retry.",
+          { outcome: "not-published", retry: "safe" },
+        );
+      }
+    }
+    const result = await this.#request(method, admitted, onEvent);
+    if (method === "daemon.source") this.#workflowKinds = (result as Result<"daemon.source">)?.workflowKinds === true;
+    return result;
   }
 
   /** Every request passes here, so no command or tool can let a project file pick the signer, or a rocket unnoticed. */

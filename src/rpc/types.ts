@@ -21,6 +21,8 @@ export interface SignerStatus {
 export interface SourceStatus {
   /** The daemon's version. */
   version: string;
+  /** Writes claims as 1418, solutions as 1419 and comments as 1111. Older daemons omit this. */
+  workflowKinds?: true;
   /** The commit the daemon started from, when it runs from a checkout. */
   commit?: string;
   /** The commit checked out now. */

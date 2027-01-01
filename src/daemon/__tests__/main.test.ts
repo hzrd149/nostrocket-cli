@@ -22,6 +22,7 @@ Deno.test("one daemon per data directory: the second loses the lock and a stale 
   expect(status.signer.type).toBe("none");
   // The daemon reports the code it runs; from this checkout the commit is known.
   const source = await rpc.call("daemon.source", {});
+  expect(source.workflowKinds).toBe(true);
   expect(source.commit).toBe(status.source?.commit);
   expect(["current", "stale", "unknown"]).toContain(source.state);
   expect(await rpc.call("daemon.stop", {})).toEqual({ stopping: true });
@@ -65,7 +66,7 @@ Deno.test("a daemon that says nothing at all is given up on, a slow one is not",
   await expect(frozen.call("problem.next", {})).rejects.toMatchObject({
     message: expect.stringContaining("has not answered"),
   });
-  await expect(write.call("problem.comment", { ref: "x", text: "y" })).rejects.toMatchObject({ code: "UNCERTAIN" });
+  await expect(write.call("problem.edit", { ref: "x", title: "y" })).rejects.toMatchObject({ code: "UNCERTAIN" });
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(ended).toBe(false);
   await slow.close();
